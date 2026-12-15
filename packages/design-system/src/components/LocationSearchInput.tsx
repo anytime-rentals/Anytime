@@ -68,7 +68,7 @@ export function LocationSearchInput({
   }
 
   return (
-    <div className="space-y-2 rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3">
+    <div className="space-y-2 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5">
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1">
           <Input
@@ -81,14 +81,14 @@ export function LocationSearchInput({
         </div>
         <Button
           type="button"
-          variant="secondary"
+          variant="primary"
           disabled={searching}
           onClick={() => void runDeliberateSearch()}
         >
           {searching ? "Searching..." : "Find Address"}
         </Button>
       </div>
-      <p className="text-[11px] text-[#5C6873]">
+      <p className="text-[11px] text-[#737373]">
         Deliberate search only (no autocomplete) • {attribution}
       </p>
       {error && (
@@ -97,7 +97,7 @@ export function LocationSearchInput({
         </p>
       )}
       {emptyNotice && (
-        <p className="text-xs text-[#34495E]">{emptyNotice}</p>
+        <p className="text-xs text-[#737373]">{emptyNotice}</p>
       )}
       {results.length > 0 && (
         <div className="space-y-1.5">
@@ -109,10 +109,10 @@ export function LocationSearchInput({
                 onSelectLocation(match);
                 setResults([]);
               }}
-              className="block w-full rounded border border-[#DCE1E5] bg-white px-3 py-2 text-left text-xs text-[#252B32] transition-colors hover:border-[#172B40] hover:bg-[#F2F4F5]"
+              className="block w-full rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-left text-xs text-[#242424] transition-colors hover:border-[#D99B00] hover:bg-[#FFF1BD]/50"
             >
-              <p className="font-medium text-[#172B40]">{match.display_name}</p>
-              <p className="mt-0.5 text-[11px] text-[#5C6873]">
+              <p className="font-semibold text-[#242424]">{match.display_name}</p>
+              <p className="mt-0.5 text-[11px] text-[#737373]">
                 {match.latitude.toFixed(5)}, {match.longitude.toFixed(5)}
               </p>
             </button>

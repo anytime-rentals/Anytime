@@ -89,13 +89,13 @@ export function HandoverVerificationCard({
   }
 
   return (
-    <div className="rounded-xl border border-[#DCE1E5] bg-white p-4 shadow-card">
+    <div className="rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#737373]">
             In-App Handover Code
           </p>
-          <p className="text-sm font-semibold text-[#172B40]">
+          <p className="text-sm font-bold text-[#242424]">
             {handoverTypeLabel} • {referenceLabel}
           </p>
         </div>
@@ -127,48 +127,48 @@ export function HandoverVerificationCard({
       )}
 
       {effectiveStatus === "VERIFIED" ? (
-        <div className="mt-3 rounded border border-[#1E7E4E]/30 bg-[#1E7E4E]/5 p-3 text-xs text-[#1E7E4E]">
+        <div className="mt-3 rounded-xl border border-[#BBF7D0] bg-[#EAF7EE] p-3 text-xs text-[#166534]">
           Handover verified
           {verifiedAt ? ` at ${new Date(verifiedAt).toLocaleString()}` : ""}. Code
           is invalidated and cannot be reused.
         </div>
       ) : viewerRole === "RECEIVER" ? (
         <div className="mt-3 space-y-3">
-          <p className="text-xs text-[#34495E]">
+          <p className="text-xs text-[#737373]">
             As the receiving party ({recipientPartyLabel}), show this temporary 6-digit
             In-App Handover Code to the {verifierPartyLabel} when the physical handover
             happens. Only {verifierPartyLabel} verifies it in their app.
           </p>
 
           {generatedCode && effectiveStatus === "PENDING" && !isExpired ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D99A36]/50 bg-[#FFFBF2] p-3.5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E9AD16] bg-[#FFF9E8] p-3.5 shadow-xs">
               <div>
-                <p className="text-xs text-[#5C6873]">Your 6-Digit Handover Code</p>
-                <p className="mt-1 inline-block rounded-lg border border-[#D99A36]/30 bg-white px-3 py-1 font-mono text-2xl font-bold tracking-[0.35em] text-[#172B40] shadow-xs">
+                <p className="text-xs text-[#737373]">Your 6-Digit Handover Code</p>
+                <p className="mt-1 inline-block rounded-xl border border-[#E9AD16]/60 bg-white px-3.5 py-1.5 font-mono text-2xl font-extrabold tracking-[0.35em] text-[#242424] shadow-xs">
                   {generatedCode}
                 </p>
               </div>
-              <div className="text-right text-xs text-[#34495E]">
+              <div className="text-right text-xs text-[#737373]">
                 <p>
                   Expires in{" "}
-                  <span className="font-semibold text-[#172B40]">
+                  <span className="font-semibold text-[#242424]">
                     {formatCountdown(secondsLeft)}
                   </span>
                 </p>
-                <p className="mt-0.5 text-[#5C6873]">
+                <p className="mt-0.5 text-[#737373]">
                   Attempts used: {attemptCount}/{maxAttempts}
                 </p>
               </div>
             </div>
           ) : effectiveStatus === "PENDING" && !isExpired ? (
-            <div className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-xs text-[#34495E]">
+            <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
               An active code exists until{" "}
               {expiresAt ? new Date(expiresAt).toLocaleTimeString() : "expiry"} (expires
               in {formatCountdown(secondsLeft)}). For security, plain codes are never stored
               or re-fetched; generate a fresh code if you refreshed the page.
             </div>
           ) : (
-            <div className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-xs text-[#34495E]">
+            <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#737373]">
               {isExpired
                 ? "Previous handover code expired. Generate a fresh 6-digit code."
                 : isLocked
@@ -193,19 +193,19 @@ export function HandoverVerificationCard({
         </div>
       ) : (
         <div className="mt-3 space-y-3">
-          <p className="text-xs text-[#34495E]">
+          <p className="text-xs text-[#737373]">
             As the handing-over party ({verifierPartyLabel}), inspect the 6-digit In-App
             Handover Code displayed inside the {recipientPartyLabel}&apos;s app and enter
             it below to confirm handover.
           </p>
 
           {!effectiveStatus ? (
-            <p className="rounded bg-[#F2F4F5] px-3 py-2 text-xs text-[#5C6873]">
+            <p className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-2 text-xs text-[#737373]">
               Awaiting {recipientPartyLabel} to generate the In-App Handover Code in their
               app. Click Refresh Status once they have generated it.
             </p>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#F2F4F5] px-3 py-2 text-xs text-[#34495E]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-2 text-xs text-[#242424]">
               <span>
                 {isExpired
                   ? "Code expired — ask recipient to generate a fresh code."

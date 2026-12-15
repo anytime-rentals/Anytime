@@ -1,10 +1,18 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.enums import AvailabilityBlockReason, ItemMediaType
+
+
+class ItemMediaUploadOut(BaseModel):
+    """Uploaded catalog listing image stored in private object storage."""
+
+    object_key: str
+    media_url: str
+    media_type: ItemMediaType = ItemMediaType.IMAGE
 
 
 class ItemMediaCreateRequest(BaseModel):
@@ -57,7 +65,10 @@ class ItemCreateRequest(BaseModel):
 
     title: str = Field(min_length=3, max_length=160)
     description: str = Field(min_length=10, max_length=4000)
-    category: str = Field(min_length=2, max_length=64)
+    category: str = Field(default="Other Items", min_length=2, max_length=64)
+    category_id: UUID | None = None
+    subcategory_id: UUID | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
     condition_summary: str = Field(min_length=3, max_length=255)
     currency: str = Field(default="INR", min_length=3, max_length=8)
     hourly_rate_paise: int | None = Field(default=None, gt=0)
@@ -82,6 +93,9 @@ class ItemUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=160)
     description: str | None = Field(default=None, min_length=10, max_length=4000)
     category: str | None = Field(default=None, min_length=2, max_length=64)
+    category_id: UUID | None = None
+    subcategory_id: UUID | None = None
+    attributes: dict[str, Any] | None = None
     condition_summary: str | None = Field(default=None, min_length=3, max_length=255)
     hourly_rate_paise: int | None = Field(default=None, gt=0)
     daily_rate_paise: int | None = Field(default=None, gt=0)
@@ -116,6 +130,10 @@ class ItemOut(BaseModel):
     title: str
     description: str
     category: str
+    category_id: UUID | None = None
+    subcategory_id: UUID | None = None
+    subcategory_name: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
     condition_summary: str
     currency: str
     hourly_rate_paise: int | None = None

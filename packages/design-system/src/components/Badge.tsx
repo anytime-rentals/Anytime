@@ -9,11 +9,11 @@ export interface BadgeProps {
 }
 
 const toneClasses: Record<BadgeTone, string> = {
-  neutral: "bg-[#F2F4F5] text-[#34495E] border-[#DCE1E5]",
-  primary: "bg-[#172B40] text-white border-[#172B40]",
-  accent: "bg-[#D99A36]/15 text-[#8A5B12] border-[#D99A36]/40",
-  success: "bg-[#1E7E4E]/10 text-[#155D39] border-[#1E7E4E]/30",
-  danger: "bg-[#B9382C]/10 text-[#9B2B21] border-[#B9382C]/30",
+  neutral: "bg-[#FFF9E8] text-[#242424] border-[#EAEAEA]",
+  primary: "bg-[#F5C542] text-[#242424] border-[#E9AD16]",
+  accent: "bg-[#FFF1BD] text-[#7A5500] border-[#E9AD16]/50",
+  success: "bg-[#EAF7EE] text-[#166534] border-[#BBF7D0]",
+  danger: "bg-[#FEECEB] text-[#9B2B21] border-[#FECACA]",
 };
 
 export function Badge({

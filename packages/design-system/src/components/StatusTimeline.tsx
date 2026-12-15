@@ -21,19 +21,19 @@ export function StatusTimeline({ steps, className = "" }: StatusTimelineProps) {
         const isLast = index === steps.length - 1;
         const badgeStyle =
           step.status === "done"
-            ? "border-[#1E7E4E] bg-[#1E7E4E] text-white"
+            ? "border-[#166534] bg-[#166534] text-white"
             : step.status === "current"
-              ? "border-[#D99A36] bg-[#D99A36]/15 text-[#8A5B12] ring-2 ring-[#D99A36]/25"
+              ? "border-[#D99B00] bg-[#FFF1BD] text-[#242424] ring-2 ring-[#F5C542]/40"
               : step.status === "error"
-                ? "border-[#B9382C] bg-[#B9382C]/10 text-[#B9382C]"
-                : "border-[#DCE1E5] bg-[#F8FAFB] text-[#5C6873]";
+                ? "border-[#B9382C] bg-[#FEECEB] text-[#B9382C]"
+                : "border-[#EAEAEA] bg-[#FFF9E8] text-[#737373]";
 
         const textStyle =
           step.status === "upcoming"
-            ? "text-[#5C6873]"
+            ? "text-[#737373]"
             : step.status === "error"
               ? "text-[#B9382C]"
-              : "text-[#172B40]";
+              : "text-[#242424]";
 
         return (
           <li
@@ -55,7 +55,7 @@ export function StatusTimeline({ steps, className = "" }: StatusTimelineProps) {
                   {step.label}
                 </p>
                 {step.caption && (
-                  <p className="truncate text-[11px] text-[#5C6873]">
+                  <p className="truncate text-[11px] text-[#737373]">
                     {step.caption}
                   </p>
                 )}
@@ -65,7 +65,7 @@ export function StatusTimeline({ steps, className = "" }: StatusTimelineProps) {
               <div
                 aria-hidden="true"
                 className={`mx-2 hidden h-0.5 flex-1 rounded lg:block ${
-                  step.status === "done" ? "bg-[#1E7E4E]/50" : "bg-[#DCE1E5]"
+                  step.status === "done" ? "bg-[#166534]/40" : "bg-[#EAEAEA]"
                 }`}
               />
             )}

@@ -2,6 +2,7 @@
 
 from app.database.base import Base
 from app.models.auth import AuthOtp, AuthSession, PasswordResetToken
+from app.models.category import Category
 from app.models.delivery import (
     AdminAuditLog,
     DeliveryComplaint,
@@ -43,6 +44,7 @@ __all__ = [
     "AuthOtp",
     "AuthSession",
     "Base",
+    "Category",
     "DeliveryComplaint",
     "DeliveryJob",
     "DeliveryJobEvent",

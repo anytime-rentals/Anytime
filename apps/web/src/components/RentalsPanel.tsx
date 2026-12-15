@@ -339,17 +339,17 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#172B40]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#242424]">
             Rentals, Handovers & Live Fulfillment
           </h1>
-          <p className="mt-1 text-sm text-[#5C6873]">
+          <p className="mt-1 text-sm text-[#737373]">
             Access your Digital Rental Pass, verify In-App Handover Codes,
             track delivery legs, and upload condition evidence.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#DCE1E5] bg-white p-1 shadow-xs">
+          <div className="inline-flex rounded-xl border border-[#EAEAEA] bg-white p-1 shadow-xs">
             {(
               [
                 { key: "owner", label: "As Owner" },
@@ -363,8 +363,8 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                 onClick={() => setRoleFilter(opt.key)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   roleFilter === opt.key
-                    ? "bg-[#172B40] text-white"
-                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                    ? "bg-[#F5C542] text-[#242424]"
+                    : "text-[#242424] hover:bg-[#FFF9E8]"
                 }`}
               >
                 {opt.label}
@@ -407,12 +407,12 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                   onClick={() => setSelectedId(rental.id)}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     isSelected
-                      ? "border-[#172B40] bg-white shadow-card-hover ring-2 ring-[#D99A36]/50"
-                      : "border-[#DCE1E5] bg-white shadow-card hover:border-[#C6CDD4]"
+                      ? "border-[#242424] bg-white shadow-card-hover ring-2 ring-[#D99B00]/50"
+                      : "border-[#EAEAEA] bg-white shadow-card hover:border-[#E9AD16]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#34495E]">
+                    <span className="font-mono text-xs font-bold text-[#242424]">
                       {rental.rental_code}
                     </span>
                     <Badge
@@ -429,10 +429,10 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                       {rental.status}
                     </Badge>
                   </div>
-                  <p className="mt-1.5 truncate text-sm font-bold text-[#172B40]">
+                  <p className="mt-1.5 truncate text-sm font-bold text-[#242424]">
                     {rental.item_title_snapshot}
                   </p>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-[#F2F4F5] pt-2 text-xs text-[#5C6873]">
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#FFF9E8] pt-2 text-xs text-[#737373]">
                     <span>
                       ₹{(rental.agreed_total_rental_paise / 100).toFixed(0)}{" "}
                       total
@@ -469,43 +469,43 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
               >
                 <StatusTimeline
                   steps={buildRentalSteps(selected)}
-                  className="mb-5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5"
+                  className="mb-5 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5"
                 />
 
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                  <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                       Agreed Rental
                     </p>
-                    <p className="mt-0.5 text-lg font-bold text-[#172B40]">
+                    <p className="mt-0.5 text-lg font-bold text-[#242424]">
                       ₹{(selected.agreed_total_rental_paise / 100).toFixed(0)}
                     </p>
-                    <p className="text-xs text-[#5C6873]">
+                    <p className="text-xs text-[#737373]">
                       ₹{(selected.agreed_daily_rate_paise / 100).toFixed(0)}/day
                     </p>
                   </div>
-                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                  <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                       Security Deposit
                     </p>
-                    <p className="mt-0.5 text-lg font-bold text-[#172B40]">
+                    <p className="mt-0.5 text-lg font-bold text-[#242424]">
                       ₹{(selected.agreed_deposit_paise / 100).toFixed(0)}
                     </p>
-                    <p className="text-xs text-[#5C6873]">
+                    <p className="text-xs text-[#737373]">
                       Recorded in agreement
                     </p>
                   </div>
-                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                  <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                       Fulfillment Setup
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#172B40]">
+                    <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#242424]">
                       <TruckIcon size={13} /> Pickup: {selected.pickup_mode}
                       {selected.pickup_mode === "DELIVERY"
                         ? ` (₹${(selected.agreed_pickup_delivery_fee_paise / 100).toFixed(0)})`
                         : ""}
                     </p>
-                    <p className="mt-0.5 text-xs font-semibold text-[#172B40]">
+                    <p className="mt-0.5 text-xs font-semibold text-[#242424]">
                       Return: {selected.return_mode}
                       {selected.return_mode === "DELIVERY"
                         ? ` (₹${(selected.agreed_return_delivery_fee_paise / 100).toFixed(0)})`
@@ -514,7 +514,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                   </div>
                 </div>
 
-                <p className="mt-3 flex items-center gap-1.5 text-xs text-[#5C6873]">
+                <p className="mt-3 flex items-center gap-1.5 text-xs text-[#737373]">
                   <CalendarIcon size={13} /> Window:{" "}
                   {new Date(selected.start_at).toLocaleString()} →{" "}
                   {new Date(selected.end_at).toLocaleString()}
@@ -522,7 +522,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
 
                 {(selected.status === "CONFIRMED" ||
                   selected.status === "PICKUP_PENDING") && (
-                  <div className="mt-4 flex justify-end border-t border-[#F2F4F5] pt-4">
+                  <div className="mt-4 flex justify-end border-t border-[#FFF9E8] pt-4">
                     <Button
                       variant="outline"
                       size="sm"
@@ -535,10 +535,10 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                 )}
               </Card>
 
-              <div className="overflow-hidden rounded-xl border border-[#172B40] bg-[#172B40] text-white shadow-card">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 px-5 py-3.5">
+              <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-[#242424] text-white shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-[#242424] text-white px-5 py-3.5">
                   <div className="flex items-center gap-2">
-                    <KeyIcon size={16} className="text-[#D99A36]" />
+                    <KeyIcon size={16} className="text-[#D99B00]" />
                     <div>
                       <h3 className="text-sm font-bold tracking-wide">
                         Digital Rental Pass — {selected.rental_code}
@@ -556,7 +556,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                 <div className="p-5">
                   {passInfo ? (
                     <div className="space-y-3">
-                      <div className="rounded-lg border border-white/15 bg-black/25 p-3 font-mono text-xs text-[#F4C46D] break-all">
+                      <div className="rounded-lg border border-white/15 bg-black/25 p-3 font-mono text-xs text-[#F5C542] break-all">
                         {passInfo.rental_pass_token}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -624,10 +624,10 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                     return (
                       <div
                         key={job.id}
-                        className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-sm"
+                        className="rounded-md border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-sm"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[#172B40]">
+                          <span className="font-semibold text-[#242424]">
                             {job.leg_type} Delivery ({job.job_code})
                           </span>
                           <Badge
@@ -644,7 +644,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                             {job.status}
                           </Badge>
                         </div>
-                        <p className="mt-1 text-xs text-[#34495E]">
+                        <p className="mt-1 text-xs text-[#242424]">
                           Delivery Fee: ₹
                           {(job.delivery_fee_paise / 100).toFixed(0)}
                           {job.assigned_partner
@@ -873,13 +873,13 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
               </Card>
 
               <Card title="Lifecycle Audit History">
-                <div className="space-y-2 text-xs text-[#34495E]">
+                <div className="space-y-2 text-xs text-[#242424]">
                   {selected.events.map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-center justify-between rounded bg-[#F2F4F5] px-3 py-2"
+                      className="flex items-center justify-between rounded bg-[#FFF9E8] px-3 py-2"
                     >
-                      <span className="font-semibold text-[#172B40]">
+                      <span className="font-semibold text-[#242424]">
                         {ev.event_type}
                         {ev.to_status ? ` → ${ev.to_status}` : ""}
                       </span>

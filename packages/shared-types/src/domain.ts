@@ -347,6 +347,64 @@ export interface AdminUserSummary {
   created_at: string;
 }
 
+export interface CategoryAttributeField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "select" | "boolean";
+  required?: boolean;
+  options?: string[];
+  placeholder?: string | null;
+  unit?: string | null;
+}
+
+export interface CategorySubNode {
+  id: string;
+  parent_id?: string | null;
+  slug: string;
+  name: string;
+  description?: string | null;
+  icon_name: string;
+  image_url?: string | null;
+  attribute_schema: CategoryAttributeField[];
+  sort_order: number;
+  is_active: boolean;
+  item_count: number;
+}
+
+export interface CategoryNode extends CategorySubNode {
+  subcategories: CategorySubNode[];
+}
+
+export interface CategoryCreateRequest {
+  parent_id?: string | null;
+  slug: string;
+  name: string;
+  description?: string;
+  icon_name?: string;
+  image_url?: string;
+  attribute_schema?: Array<Record<string, unknown>>;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface CategoryUpdateRequest {
+  parent_id?: string | null;
+  slug?: string;
+  name?: string;
+  description?: string;
+  icon_name?: string;
+  image_url?: string;
+  attribute_schema?: Array<Record<string, unknown>>;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface ItemMediaUploadResult {
+  object_key: string;
+  media_url: string;
+  media_type: ItemMediaType;
+}
+
 export interface ItemMedia {
   id: string;
   item_id: string;
@@ -378,6 +436,10 @@ export interface ItemSummary {
   title: string;
   description: string;
   category: string;
+  category_id?: string | null;
+  subcategory_id?: string | null;
+  subcategory_name?: string | null;
+  attributes?: Record<string, unknown>;
   condition_summary: string;
   currency: string;
   hourly_rate_paise?: number | null;
@@ -405,7 +467,10 @@ export interface ItemSummary {
 export interface ItemCreateRequest {
   title: string;
   description: string;
-  category: string;
+  category?: string;
+  category_id?: string | null;
+  subcategory_id?: string | null;
+  attributes?: Record<string, unknown>;
   condition_summary: string;
   currency?: string;
   hourly_rate_paise?: number;
@@ -433,6 +498,9 @@ export interface ItemUpdateRequest {
   title?: string;
   description?: string;
   category?: string;
+  category_id?: string | null;
+  subcategory_id?: string | null;
+  attributes?: Record<string, unknown>;
   condition_summary?: string;
   daily_rate_paise?: number;
   weekly_rate_paise?: number;
@@ -449,6 +517,8 @@ export interface ItemDiscoveryParams {
   q?: string;
   city?: string;
   category?: string;
+  category_id?: string;
+  subcategory_id?: string;
   min_daily_rate_paise?: number;
   max_daily_rate_paise?: number;
   delivery_pickup_only?: boolean;
@@ -458,6 +528,7 @@ export interface ItemDiscoveryParams {
   radius_km?: number;
   start_at?: string;
   end_at?: string;
+  sort?: "newest" | "price_asc" | "price_desc" | "distance";
   limit?: number;
   offset?: number;
 }

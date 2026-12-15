@@ -1,17 +1,15 @@
 :root {
-  --anytime-primary: #172b40;
-  --anytime-secondary: #34495e;
-  --anytime-accent: #d99a36;
-  --anytime-accent-hover: #c48728;
-  --anytime-bg: #f2f4f5;
+  --anytime-yellow: #f5c542;
+  --anytime-yellow-hover: #e9ad16;
+  --anytime-amber: #d99b00;
+  --anytime-light-yellow: #fff1bd;
+  --anytime-cream: #fff9e8;
   --anytime-surface: #ffffff;
-  --anytime-surface-subtle: #f8fafb;
-  --anytime-text: #252b32;
-  --anytime-text-muted: #5c6873;
-  --anytime-border: #dce1e5;
-  --anytime-border-strong: #c6cdd4;
-  --anytime-success: #1e7e4e;
-  --anytime-warning: #c97a16;
+  --anytime-text: #242424;
+  --anytime-text-secondary: #737373;
+  --anytime-border: #eaeaea;
+  --anytime-success: #166534;
+  --anytime-warning: #b45309;
   --anytime-danger: #b9382c;
 }
 
@@ -20,14 +18,13 @@ html {
 }
 
 body {
-  background-color: var(--anytime-bg);
+  background-color: var(--anytime-cream);
   color: var(--anytime-text);
   font-family: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle horizontal scrollbar hiding for pill filters */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

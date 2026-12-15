@@ -1,7 +1,9 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -36,6 +38,19 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    category_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    subcategory_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    attributes_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
     condition_summary: Mapped[str] = mapped_column(String(255), nullable=False)
 
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
@@ -63,6 +78,8 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
 
     owner = relationship("User")
+    category_rel = relationship("Category", foreign_keys=[category_id])
+    subcategory_rel = relationship("Category", foreign_keys=[subcategory_id])
     media_items: Mapped[list["ItemMedia"]] = relationship(
         back_populates="item",
         cascade="all, delete-orphan",

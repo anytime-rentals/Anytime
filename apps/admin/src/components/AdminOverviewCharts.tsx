@@ -30,13 +30,13 @@ function BarRow({
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-[#34495E]">{label}</span>
-        <span className="font-semibold text-[#172B40]">
+        <span className="font-medium text-[#242424]">{label}</span>
+        <span className="font-semibold text-[#242424]">
           {count}{" "}
-          <span className="font-normal text-[#5C6873]">({pct}%)</span>
+          <span className="font-normal text-[#737373]">({pct}%)</span>
         </span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F4F5]">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-[#FFF9E8]">
         <div
           className={`h-full rounded-full transition-all duration-300 ${colorClass}`}
           style={{ width: `${count > 0 ? Math.max(4, pct) : 0}%` }}
@@ -105,19 +105,19 @@ export function AdminOverviewCharts({
             label="Pending / Offered"
             count={openJobs}
             total={jobTotal}
-            colorClass="bg-[#D99A36]"
+            colorClass="bg-[#D99B00]"
           />
           <BarRow
             label="Accepted & In Transit"
             count={activeJobs}
             total={jobTotal}
-            colorClass="bg-[#172B40]"
+            colorClass="bg-[#242424]"
           />
           <BarRow
             label="Completed Legs"
             count={doneJobs}
             total={jobTotal}
-            colorClass="bg-[#1E7E4E]"
+            colorClass="bg-[#166534]"
           />
           <BarRow
             label="Failed / Cancelled"
@@ -137,19 +137,19 @@ export function AdminOverviewCharts({
             label="Open / Under Review / Info Requested"
             count={activeDisputes}
             total={disputeTotal}
-            colorClass="bg-[#D99A36]"
+            colorClass="bg-[#D99B00]"
           />
           <BarRow
             label="Resolved / Closed"
             count={resolvedDisputes}
             total={disputeTotal}
-            colorClass="bg-[#1E7E4E]"
+            colorClass="bg-[#166534]"
           />
           <BarRow
             label="Rejected"
             count={rejectedDisputes}
             total={disputeTotal}
-            colorClass="bg-[#5C6873]"
+            colorClass="bg-[#737373]"
           />
         </div>
       </Card>
@@ -163,25 +163,25 @@ export function AdminOverviewCharts({
             label="Approved Partners"
             count={approvedPartners}
             total={Math.max(1, partners.length)}
-            colorClass="bg-[#1E7E4E]"
+            colorClass="bg-[#166534]"
           />
           <BarRow
             label="Pending Partner Reviews"
             count={pendingPartners}
             total={Math.max(1, partners.length)}
-            colorClass="bg-[#D99A36]"
+            colorClass="bg-[#D99B00]"
           />
           <BarRow
             label="Published Reviews"
             count={publishedReviews}
             total={Math.max(1, reviews.length)}
-            colorClass="bg-[#172B40]"
+            colorClass="bg-[#242424]"
           />
-          <div className="flex items-center justify-between border-t border-[#F2F4F5] pt-2.5 text-xs">
-            <span className="font-medium text-[#34495E]">
+          <div className="flex items-center justify-between border-t border-[#FFF9E8] pt-2.5 text-xs">
+            <span className="font-medium text-[#242424]">
               Active Public Listings
             </span>
-            <span className="font-bold text-[#172B40]">
+            <span className="font-bold text-[#242424]">
               {catalogItems.length}
             </span>
           </div>

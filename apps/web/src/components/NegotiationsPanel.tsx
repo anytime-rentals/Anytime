@@ -208,17 +208,17 @@ export function NegotiationsPanel({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#172B40]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#242424]">
             Rental Requests & Negotiations
           </h1>
-          <p className="mt-1 text-sm text-[#5C6873]">
+          <p className="mt-1 text-sm text-[#737373]">
             Agree on rental rates, deposits, and independent pickup/return
             modes before confirming an immutable Rental ID.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#DCE1E5] bg-white p-1 shadow-xs">
+          <div className="inline-flex rounded-xl border border-[#EAEAEA] bg-white p-1 shadow-xs">
             {(
               [
                 { key: "incoming", label: "Incoming (Owner)" },
@@ -232,8 +232,8 @@ export function NegotiationsPanel({
                 onClick={() => setDirection(opt.key)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   direction === opt.key
-                    ? "bg-[#172B40] text-white"
-                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                    ? "bg-[#F5C542] text-[#242424]"
+                    : "text-[#242424] hover:bg-[#FFF9E8]"
                 }`}
               >
                 {opt.label}
@@ -279,12 +279,12 @@ export function NegotiationsPanel({
                   onClick={() => setSelectedId(neg.id)}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     isSelected
-                      ? "border-[#172B40] bg-white shadow-card-hover ring-2 ring-[#D99A36]/50"
-                      : "border-[#DCE1E5] bg-white shadow-card hover:border-[#C6CDD4]"
+                      ? "border-[#242424] bg-white shadow-card-hover ring-2 ring-[#D99B00]/50"
+                      : "border-[#EAEAEA] bg-white shadow-card hover:border-[#E9AD16]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="truncate text-sm font-bold text-[#172B40]">
+                    <p className="truncate text-sm font-bold text-[#242424]">
                       {neg.item_title}
                     </p>
                     <Badge
@@ -301,15 +301,15 @@ export function NegotiationsPanel({
                       {neg.status}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-[#5C6873]">
+                  <p className="mt-1 text-xs text-[#737373]">
                     {neg.owner_name} ↔ {neg.renter_name}
                   </p>
                   {latest && (
-                    <div className="mt-2.5 flex items-center justify-between border-t border-[#F2F4F5] pt-2 text-xs">
-                      <span className="font-semibold text-[#172B40]">
+                    <div className="mt-2.5 flex items-center justify-between border-t border-[#FFF9E8] pt-2 text-xs">
+                      <span className="font-semibold text-[#242424]">
                         ₹{(latest.daily_rate_paise / 100).toFixed(0)}/day
                       </span>
-                      <span className="text-[#5C6873]">
+                      <span className="text-[#737373]">
                         {latest.pickup_mode} → {latest.return_mode}
                       </span>
                     </div>
@@ -326,7 +326,7 @@ export function NegotiationsPanel({
                 subtitle={`Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}
                 headerExtra={
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 text-xs text-[#5C6873]">
+                    <span className="inline-flex items-center gap-1 text-xs text-[#737373]">
                       <ClockIcon size={13} /> Expires{" "}
                       {new Date(selected.expires_at).toLocaleDateString()}
                     </span>
@@ -346,9 +346,9 @@ export function NegotiationsPanel({
                 }
               >
                 {currentOffer && (
-                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4">
+                  <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#242424]">
                         Current Terms on Table (Offer #{currentOffer.offer_number})
                       </span>
                       <Badge
@@ -364,41 +364,41 @@ export function NegotiationsPanel({
                       </Badge>
                     </div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <div className="rounded-lg border border-[#EAEAEA] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                           Daily / Total Rate
                         </p>
-                        <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                        <p className="mt-0.5 text-base font-bold text-[#242424]">
                           ₹{(currentOffer.daily_rate_paise / 100).toFixed(0)}/day
                         </p>
-                        <p className="text-xs text-[#5C6873]">
+                        <p className="text-xs text-[#737373]">
                           Rental Total ₹
                           {(currentOffer.total_rental_paise / 100).toFixed(0)}
                         </p>
                       </div>
-                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <div className="rounded-lg border border-[#EAEAEA] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                           Security Deposit
                         </p>
-                        <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                        <p className="mt-0.5 text-base font-bold text-[#242424]">
                           ₹{(currentOffer.security_deposit_paise / 100).toFixed(0)}
                         </p>
-                        <p className="text-xs text-[#5C6873]">
+                        <p className="text-xs text-[#737373]">
                           Refundable security hold
                         </p>
                       </div>
-                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <div className="rounded-lg border border-[#EAEAEA] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                           Fulfillment Legs
                         </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#172B40]">
+                        <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#242424]">
                           <TruckIcon size={13} /> Pickup:{" "}
                           {currentOffer.pickup_mode}
                           {currentOffer.pickup_mode === "DELIVERY"
                             ? ` (₹${(currentOffer.pickup_delivery_fee_paise / 100).toFixed(0)})`
                             : ""}
                         </p>
-                        <p className="mt-0.5 text-xs font-semibold text-[#172B40]">
+                        <p className="mt-0.5 text-xs font-semibold text-[#242424]">
                           Return: {currentOffer.return_mode}
                           {currentOffer.return_mode === "DELIVERY"
                             ? ` (₹${(currentOffer.return_delivery_fee_paise / 100).toFixed(0)})`
@@ -406,13 +406,13 @@ export function NegotiationsPanel({
                         </p>
                       </div>
                     </div>
-                    <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#5C6873]">
+                    <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#737373]">
                       <CalendarIcon size={13} />
                       {new Date(currentOffer.start_at).toLocaleString()} →{" "}
                       {new Date(currentOffer.end_at).toLocaleString()}
                     </p>
                     {currentOffer.terms_note && (
-                      <p className="mt-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-xs text-[#34495E]">
+                      <p className="mt-2 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-xs text-[#242424]">
                         Terms note: {currentOffer.terms_note}
                       </p>
                     )}
@@ -420,7 +420,7 @@ export function NegotiationsPanel({
                 )}
 
                 {isOpen && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F2F4F5] pt-4">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#FFF9E8] pt-4">
                     <div className="flex flex-wrap items-center gap-2">
                       {canRespond ? (
                         <>
@@ -494,7 +494,7 @@ export function NegotiationsPanel({
                       required
                     />
                     <div className="space-y-1.5">
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#242424]">
                         Pickup Mode
                       </label>
                       <select
@@ -504,14 +504,14 @@ export function NegotiationsPanel({
                             e.target.value as FulfillmentMode,
                           )
                         }
-                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                        className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                       >
                         <option value="SELF">SELF (Always available)</option>
                         <option value="DELIVERY">DELIVERY (If offered)</option>
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#242424]">
                         Return Mode
                       </label>
                       <select
@@ -521,7 +521,7 @@ export function NegotiationsPanel({
                             e.target.value as FulfillmentMode,
                           )
                         }
-                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                        className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                       >
                         <option value="SELF">SELF (Always available)</option>
                         <option value="DELIVERY">DELIVERY (If offered)</option>
@@ -562,10 +562,10 @@ export function NegotiationsPanel({
                     {selected.offers.map((offer) => (
                       <div
                         key={offer.id}
-                        className="rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] p-3 text-xs"
+                        className="rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#172B40]">
+                          <span className="font-semibold text-[#242424]">
                             Offer #{offer.offer_number} •{" "}
                             {offer.offered_by_user_id === selected.owner_id
                               ? "Owner"
@@ -583,7 +583,7 @@ export function NegotiationsPanel({
                             {offer.status}
                           </Badge>
                         </div>
-                        <p className="mt-1 text-[#252B32]">
+                        <p className="mt-1 text-[#242424]">
                           ₹{(offer.daily_rate_paise / 100).toFixed(0)}/day •
                           Total ₹{(offer.total_rental_paise / 100).toFixed(0)} •
                           Deposit ₹
@@ -600,7 +600,7 @@ export function NegotiationsPanel({
                 >
                   <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                     {selected.messages.length === 0 ? (
-                      <p className="text-xs text-[#5C6873]">No messages yet.</p>
+                      <p className="text-xs text-[#737373]">No messages yet.</p>
                     ) : (
                       selected.messages.map((msg) => {
                         const isMine = msg.sender_id === user.id;
@@ -609,13 +609,13 @@ export function NegotiationsPanel({
                             key={msg.id}
                             className={`rounded-xl px-3 py-2 text-xs ${
                               isMine
-                                ? "ml-6 bg-[#172B40] text-white"
-                                : "mr-6 border border-[#DCE1E5] bg-[#F8FAFB] text-[#252B32]"
+                                ? "ml-6 bg-[#F5C542] text-[#242424]"
+                                : "mr-6 border border-[#EAEAEA] bg-[#FFF9E8] text-[#242424]"
                             }`}
                           >
                             <p
                               className={`text-[10px] font-semibold uppercase tracking-wide ${
-                                isMine ? "text-white/75" : "text-[#5C6873]"
+                                isMine ? "text-white/75" : "text-[#737373]"
                               }`}
                             >
                               {msg.sender_id === selected.owner_id
@@ -633,13 +633,13 @@ export function NegotiationsPanel({
                   {isOpen && (
                     <form
                       onSubmit={handleSendMessage}
-                      className="mt-3 flex gap-2 border-t border-[#F2F4F5] pt-3"
+                      className="mt-3 flex gap-2 border-t border-[#FFF9E8] pt-3"
                     >
                       <input
                         value={messageText}
                         onChange={(e) => setMessageText(e.target.value)}
                         placeholder="Write a message..."
-                        className="flex-1 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                        className="flex-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424] focus:border-[#242424] focus:outline-none"
                       />
                       <Button type="submit" variant="primary" disabled={acting}>
                         Send

@@ -317,7 +317,7 @@ function DeliveryPartnerDashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-2xl border border-[#DCE1E5] bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-[#EAEAEA] bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={approvalTone}>
@@ -327,10 +327,10 @@ function DeliveryPartnerDashboard() {
               {partner?.is_available ? "ONLINE & ACCEPTING" : "OFFLINE"}
             </Badge>
           </div>
-          <h1 className="pt-1 text-xl font-bold tracking-tight text-[#172B40]">
+          <h1 className="pt-1 text-xl font-bold tracking-tight text-[#242424]">
             Delivery Partner Dispatch Console
           </h1>
-          <p className="text-xs text-[#5C6873]">
+          <p className="text-xs text-[#737373]">
             {user.email} • Service Area: {partner?.service_area ?? "N/A"} •
             Vehicle: {partner?.vehicle_type ?? "Unset"}
           </p>
@@ -397,7 +397,7 @@ function DeliveryPartnerDashboard() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE1E5] bg-white p-2.5 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-white p-2.5 shadow-card">
         <div className="flex flex-wrap gap-1.5">
           {(
             [
@@ -424,8 +424,8 @@ function DeliveryPartnerDashboard() {
               onClick={() => setTab(item.key)}
               className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
                 tab === item.key
-                  ? "bg-[#172B40] text-white shadow-xs"
-                  : "text-[#34495E] hover:bg-[#F2F4F5] hover:text-[#172B40]"
+                  ? "bg-[#F5C542] text-[#242424] shadow-xs"
+                  : "text-[#242424] hover:bg-[#FFF9E8] hover:text-[#242424]"
               }`}
             >
               {item.icon}
@@ -488,12 +488,12 @@ function DeliveryPartnerDashboard() {
                   subtitle={`Rental ID: ${job.rental_code} • ${job.city}`}
                   headerExtra={<Badge tone="accent">{job.status}</Badge>}
                 >
-                  <div className="flex items-baseline justify-between rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5">
+                  <div className="flex items-baseline justify-between rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5">
                     <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                         Delivery Fee
                       </p>
-                      <p className="text-xl font-bold text-[#172B40]">
+                      <p className="text-xl font-bold text-[#242424]">
                         ₹{(job.delivery_fee_paise / 100).toFixed(0)}
                       </p>
                     </div>
@@ -504,12 +504,12 @@ function DeliveryPartnerDashboard() {
                     )}
                   </div>
 
-                  <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-xs text-[#34495E]">
-                    <MapPinIcon size={14} className="text-[#172B40]" />
+                  <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-xs text-[#242424]">
+                    <MapPinIcon size={14} className="text-[#242424]" />
                     <span className="truncate font-medium">
                       {job.origin_neighborhood ?? job.city}
                     </span>
-                    <ArrowRightIcon size={13} className="text-[#5C6873]" />
+                    <ArrowRightIcon size={13} className="text-[#737373]" />
                     <span className="truncate font-medium">
                       {job.destination_neighborhood ?? job.city}
                     </span>
@@ -592,24 +592,24 @@ function DeliveryPartnerDashboard() {
               >
                 <StatusTimeline
                   steps={buildDeliverySteps(job)}
-                  className="mb-4 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5"
+                  className="mb-4 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5"
                 />
 
                 {job.origin_address && job.destination_address && (
-                  <div className="grid gap-2.5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5 text-xs text-[#252B32] sm:grid-cols-2">
+                  <div className="grid gap-2.5 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5 text-xs text-[#242424] sm:grid-cols-2">
                     <div>
-                      <p className="font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <p className="font-semibold uppercase tracking-wide text-[#737373]">
                         Pickup Address
                       </p>
-                      <p className="mt-0.5 font-medium text-[#172B40]">
+                      <p className="mt-0.5 font-medium text-[#242424]">
                         {job.origin_address}
                       </p>
                     </div>
                     <div>
-                      <p className="font-semibold uppercase tracking-wide text-[#5C6873]">
+                      <p className="font-semibold uppercase tracking-wide text-[#737373]">
                         Dropoff Destination
                       </p>
-                      <p className="mt-0.5 font-medium text-[#172B40]">
+                      <p className="mt-0.5 font-medium text-[#242424]">
                         {job.destination_address}
                       </p>
                     </div>
@@ -799,11 +799,11 @@ function DeliveryPartnerDashboard() {
                   )}
                 </div>
 
-                <div className="mt-4 border-t border-[#DCE1E5] pt-3">
-                  <p className="text-xs font-semibold text-[#172B40]">
+                <div className="mt-4 border-t border-[#EAEAEA] pt-3">
+                  <p className="text-xs font-semibold text-[#242424]">
                     Transport Incident Evidence (Partner-Only Scope)
                   </p>
-                  <p className="mt-0.5 text-xs text-[#5C6873]">
+                  <p className="mt-0.5 text-xs text-[#737373]">
                     Report damage noticed during collection or delivery. Private
                     Owner/Renter evidence and disputes remain restricted.
                   </p>
@@ -817,7 +817,7 @@ function DeliveryPartnerDashboard() {
                           [job.id]: e.target.files?.[0] ?? null,
                         }))
                       }
-                      className="text-xs text-[#252B32]"
+                      className="text-xs text-[#242424]"
                     />
                     <Input
                       label="Incident / Damage Description"
@@ -892,10 +892,10 @@ function DeliveryPartnerDashboard() {
                       {(jobEvidence[job.id] ?? []).map((ev) => (
                         <div
                           key={ev.id}
-                          className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-2 text-xs"
+                          className="rounded border border-[#EAEAEA] bg-[#FFF9E8] p-2 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-[#172B40]">
+                            <span className="font-semibold text-[#242424]">
                               {ev.safe_filename} ({ev.upload_status})
                             </span>
                             {ev.upload_status === "UPLOADED" && (
@@ -917,7 +917,7 @@ function DeliveryPartnerDashboard() {
                             )}
                           </div>
                           {ev.description && (
-                            <p className="mt-1 text-[#34495E]">
+                            <p className="mt-1 text-[#242424]">
                               {ev.description}
                             </p>
                           )}
@@ -927,14 +927,14 @@ function DeliveryPartnerDashboard() {
                                 <video
                                   controls
                                   src={incidentPreviews[ev.id]}
-                                  className="max-h-40 rounded border border-[#DCE1E5]"
+                                  className="max-h-40 rounded border border-[#EAEAEA]"
                                 />
                               ) : (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                   src={incidentPreviews[ev.id]}
                                   alt={ev.safe_filename}
-                                  className="max-h-40 rounded border border-[#DCE1E5]"
+                                  className="max-h-40 rounded border border-[#EAEAEA]"
                                 />
                               )}
                             </div>
@@ -946,7 +946,7 @@ function DeliveryPartnerDashboard() {
                 </div>
 
                 {job.events.length > 0 && (
-                  <div className="mt-4 space-y-1 border-t border-[#F2F4F5] pt-3 text-xs text-[#5C6873]">
+                  <div className="mt-4 space-y-1 border-t border-[#FFF9E8] pt-3 text-xs text-[#737373]">
                     {job.events.map((ev) => (
                       <div key={ev.id} className="flex justify-between">
                         <span>

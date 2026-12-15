@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Alert,
   Badge,
   Button,
+  CalendarIcon,
   Card,
   CardSkeletonGrid,
+  CategoryIcon,
   CheckCircleIcon,
   ClockIcon,
   EmptyState,
   Input,
   LayoutGridIcon,
   PackageIcon,
+  PlusIcon,
   ProtectedAuthShell,
   RefreshIcon,
   SearchIcon,
@@ -28,6 +31,7 @@ import type {
   AdminDispute,
   AdminOverview,
   AdminUserSummary,
+  CategoryNode,
   DeliveryApprovalStatus,
   DeliveryComplaint,
   DeliveryJob,
@@ -38,6 +42,7 @@ import type {
   HandoverVerificationSummary,
   ItemSummary,
   MembershipPlan,
+  RentalAgreement,
   RentalEvidenceCheckpoint,
   RentalReview,
   ReviewModerationStatus,
@@ -47,8 +52,10 @@ import { AdminOverviewCharts } from "../components/AdminOverviewCharts";
 
 type AdminTab =
   | "OVERVIEW"
+  | "RENTALS"
   | "DELIVERY_OPS"
   | "CATALOG"
+  | "CATEGORIES"
   | "USERS"
   | "PRICING"
   | "PLANS"
@@ -79,6 +86,8 @@ function AdminDashboard() {
   const [pricingRules, setPricingRules] = useState<DeliveryPricingConfig[]>([]);
   const [complaints, setComplaints] = useState<DeliveryComplaint[]>([]);
   const [catalogItems, setCatalogItems] = useState<ItemSummary[]>([]);
+  const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [adminRentals, setAdminRentals] = useState<RentalAgreement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,6 +97,17 @@ function AdminDashboard() {
   const [jobSearch, setJobSearch] = useState("");
   const [jobStatusFilter, setJobStatusFilter] = useState("");
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState("");
+  const [rentalSearch, setRentalSearch] = useState("");
+  const [rentalStatusFilter, setRentalStatusFilter] = useState("");
+
+  // Category creation state
+  const [catName, setCatName] = useState("");
+  const [catSlug, setCatSlug] = useState("");
+  const [catParentId, setCatParentId] = useState("");
+  const [catIconName, setCatIconName] = useState("package");
+  const [catImageUrl, setCatImageUrl] = useState("");
+  const [catDescription, setCatDescription] = useState("");
 
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>(
     {},
@@ -149,6 +169,8 @@ function AdminDashboard() {
         policyRes,
         auditsRes,
         catalogRes,
+        categoriesRes,
+        rentalsRes,
       ] = await Promise.all([
         client.getAdminOverview(),
         client.getAdminDeliveryMetrics(),
@@ -169,7 +191,9 @@ function AdminDashboard() {
         client.getAdminReviewReports(),
         client.getAdminEvidencePolicy(),
         client.getAdminAuditLogs(),
-        client.discoverItems({ limit: 50 }).catch(() => ({ items: [], total: 0 })),
+        client.getAdminItems(),
+        client.getAdminCategories(),
+        client.getAdminRentals(),
       ]);
       setOverview(overviewRes);
       setDeliveryMetrics(metricsRes);
@@ -185,7 +209,9 @@ function AdminDashboard() {
       setMinPhotoInput(String(policyRes.min_photo_count));
       setMaxPhotoInput(String(policyRes.max_photo_count));
       setAuditLogs(auditsRes);
-      setCatalogItems(catalogRes.items);
+      setCatalogItems(catalogRes);
+      setCategories(categoriesRes);
+      setAdminRentals(rentalsRes);
 
       const nextPickup: Record<string, string> = {};
       const nextKm: Record<string, string> = {};
@@ -223,7 +249,8 @@ function AdminDashboard() {
       u.email.toLowerCase().includes(q) ||
       (u.full_name ?? "").toLowerCase().includes(q);
     const matchesRole =
-      !userRoleFilter || u.roles.includes(userRoleFilter as AdminUserSummary["active_role"]);
+      !userRoleFilter ||
+      u.roles.includes(userRoleFilter as AdminUserSummary["active_role"]);
     return matchesSearch && matchesRole;
   });
 
@@ -240,13 +267,28 @@ function AdminDashboard() {
 
   const filteredCatalog = catalogItems.filter((item) => {
     const q = catalogSearch.trim().toLowerCase();
-    return (
+    const matchesQ =
       !q ||
       item.title.toLowerCase().includes(q) ||
       item.category.toLowerCase().includes(q) ||
       item.city.toLowerCase().includes(q) ||
-      item.owner.full_name.toLowerCase().includes(q)
-    );
+      item.owner.full_name.toLowerCase().includes(q);
+    const matchesStatus =
+      !catalogStatusFilter ||
+      (catalogStatusFilter === "ACTIVE" ? item.is_active : !item.is_active);
+    return matchesQ && matchesStatus;
+  });
+
+  const filteredRentals = adminRentals.filter((r) => {
+    const q = rentalSearch.trim().toLowerCase();
+    const matchesQ =
+      !q ||
+      r.rental_code.toLowerCase().includes(q) ||
+      r.item_title_snapshot.toLowerCase().includes(q) ||
+      r.owner_name.toLowerCase().includes(q) ||
+      r.renter_name.toLowerCase().includes(q);
+    const matchesStatus = !rentalStatusFilter || r.status === rentalStatusFilter;
+    return matchesQ && matchesStatus;
   });
 
   const filteredDisputes = disputes.filter((d) => {
@@ -345,6 +387,72 @@ function AdminDashboard() {
     }
   }
 
+  async function handleCreateCategory(e: FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    setError(null);
+    try {
+      const generatedSlug =
+        catSlug.trim() ||
+        catName
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+      await client.createAdminCategory({
+        parent_id: catParentId || null,
+        slug: generatedSlug,
+        name: catName.trim(),
+        icon_name: catIconName.trim() || "package",
+        image_url: catImageUrl.trim() || undefined,
+        description: catDescription.trim() || undefined,
+        sort_order: categories.length + 1,
+        is_active: true,
+      });
+      setCatName("");
+      setCatSlug("");
+      setCatParentId("");
+      setCatImageUrl("");
+      setCatDescription("");
+      setNotice("Category created in PostgreSQL.");
+      await loadAdminData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to create category.",
+      );
+    }
+  }
+
+  async function handleToggleCategory(cat: CategoryNode) {
+    setNotice(null);
+    setError(null);
+    try {
+      await client.updateAdminCategory(cat.id, { is_active: !cat.is_active });
+      setNotice(`Category "${cat.name}" is now ${!cat.is_active ? "Active" : "Disabled"}.`);
+      await loadAdminData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update category.",
+      );
+    }
+  }
+
+  async function handleModerateListing(item: ItemSummary) {
+    setNotice(null);
+    setError(null);
+    try {
+      await client.moderateAdminItem(item.id, !item.is_active);
+      setNotice(
+        `Listing "${item.title}" ${!item.is_active ? "restored" : "paused"} by Admin.`,
+      );
+      await loadAdminData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to moderate listing.",
+      );
+    }
+  }
+
   const navItems: Array<{
     key: AdminTab;
     label: string;
@@ -352,32 +460,42 @@ function AdminDashboard() {
   }> = [
     { key: "OVERVIEW", label: "Overview", icon: <LayoutGridIcon size={15} /> },
     {
+      key: "RENTALS",
+      label: `Rentals (${adminRentals.length})`,
+      icon: <CalendarIcon size={15} />,
+    },
+    {
       key: "DELIVERY_OPS",
-      label: `Delivery Jobs (${deliveryJobs.length})`,
+      label: `Delivery (${deliveryJobs.length})`,
       icon: <TruckIcon size={15} />,
     },
     {
+      key: "CATEGORIES",
+      label: `Categories (${categories.length})`,
+      icon: <LayoutGridIcon size={15} />,
+    },
+    {
+      key: "CATALOG",
+      label: `Moderation (${catalogItems.length})`,
+      icon: <PackageIcon size={15} />,
+    },
+    {
       key: "DISPUTES_MODERATION",
-      label: `Disputes & Reviews (${disputes.length})`,
+      label: `Disputes (${disputes.length})`,
       icon: <ShieldCheckIcon size={15} />,
     },
     {
       key: "USERS",
-      label: `Users & Partners (${users.length})`,
+      label: `Users (${users.length})`,
       icon: <UserIcon size={15} />,
     },
-    {
-      key: "CATALOG",
-      label: `Catalog (${catalogItems.length})`,
-      icon: <PackageIcon size={15} />,
-    },
     { key: "PRICING", label: "Pricing & Complaints", icon: <TruckIcon size={15} /> },
-    { key: "PLANS", label: "Membership Plans", icon: <CheckCircleIcon size={15} /> },
+    { key: "PLANS", label: "Plans", icon: <CheckCircleIcon size={15} /> },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card lg:flex-row lg:items-center lg:justify-between">
         <nav
           aria-label="Admin Navigation"
           className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"
@@ -387,10 +505,10 @@ function AdminDashboard() {
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 tab === item.key
-                  ? "bg-[#172B40] text-white shadow-xs"
-                  : "text-[#34495E] hover:bg-[#F2F4F5] hover:text-[#172B40]"
+                  ? "bg-[#F5C542] text-[#242424] shadow-xs"
+                  : "text-[#737373] hover:bg-[#FFF9E8] hover:text-[#242424]"
               }`}
             >
               {item.icon}
@@ -400,7 +518,7 @@ function AdminDashboard() {
         </nav>
 
         <Button variant="outline" size="sm" onClick={() => void loadAdminData()}>
-          <RefreshIcon size={14} /> Refresh Data
+          <RefreshIcon size={14} /> Refresh
         </Button>
       </div>
 
@@ -425,18 +543,18 @@ function AdminDashboard() {
                   icon={<UserIcon size={18} />}
                 />
                 <StatCard
-                  label="Active Sessions"
-                  value={overview.active_sessions}
-                  hint="Non-revoked JWT refresh sessions"
-                  tone="neutral"
-                  icon={<ShieldCheckIcon size={18} />}
+                  label="Total Rentals"
+                  value={adminRentals.length}
+                  hint={`${adminRentals.filter((r) => r.status === "ACTIVE").length} currently active`}
+                  tone="primary"
+                  icon={<CalendarIcon size={18} />}
                 />
                 <StatCard
-                  label="Active Memberships"
-                  value={overview.active_memberships}
-                  hint={`${overview.configured_plans} configurable plans`}
+                  label="Catalog Listings"
+                  value={catalogItems.length}
+                  hint={`${categories.length} main categories`}
                   tone="success"
-                  icon={<CheckCircleIcon size={18} />}
+                  icon={<PackageIcon size={18} />}
                 />
                 <StatCard
                   label="Pending Partners"
@@ -469,7 +587,7 @@ function AdminDashboard() {
                     tone="success"
                   />
                   <StatCard
-                    label="Total Delivery Jobs"
+                    label="Delivery Jobs"
                     value={deliveryMetrics.total_jobs}
                     tone="primary"
                   />
@@ -489,7 +607,7 @@ function AdminDashboard() {
                     tone="danger"
                   />
                   <StatCard
-                    label="Completed Fees"
+                    label="Recorded Fees"
                     value={`₹${(deliveryMetrics.recorded_completed_fees_paise / 100).toFixed(0)}`}
                     tone="primary"
                   />
@@ -506,38 +624,38 @@ function AdminDashboard() {
 
               <Card
                 title="Recent Admin Audit Trail"
-                subtitle="Latest administrative moderation, partner approval, and pricing mutations"
+                subtitle="Latest moderation, category, partner approval, and pricing mutations"
               >
                 {auditLogs.length === 0 ? (
                   <EmptyState
                     icon={<ClockIcon size={20} />}
                     title="No Admin Audit Logs Yet"
-                    description="Administrative approvals, pricing changes, and dispute rulings are logged automatically."
+                    description="Administrative approvals, category edits, and moderation actions appear here."
                   />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE1E5] text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                           <th className="py-2 pr-4">Action</th>
                           <th className="py-2 pr-4">Entity</th>
                           <th className="py-2 pr-4">Reference ID</th>
                           <th className="py-2 text-right">Timestamp</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#F2F4F5]">
+                      <tbody className="divide-y divide-[#EAEAEA]">
                         {auditLogs.slice(0, 12).map((log) => (
-                          <tr key={log.id} className="hover:bg-[#F8FAFB]">
-                            <td className="py-2.5 pr-4 font-semibold text-[#172B40]">
+                          <tr key={log.id} className="hover:bg-[#FFF9E8]">
+                            <td className="py-2.5 pr-4 font-semibold text-[#242424]">
                               {log.action}
                             </td>
-                            <td className="py-2.5 pr-4 text-[#34495E]">
+                            <td className="py-2.5 pr-4">
                               <Badge tone="neutral">{log.entity_type}</Badge>
                             </td>
-                            <td className="py-2.5 pr-4 font-mono text-[11px] text-[#5C6873]">
+                            <td className="py-2.5 pr-4 font-mono text-[11px] text-[#737373]">
                               {log.entity_id}
                             </td>
-                            <td className="py-2.5 text-right text-[#5C6873]">
+                            <td className="py-2.5 text-right text-[#737373]">
                               {new Date(log.created_at).toLocaleString()}
                             </td>
                           </tr>
@@ -550,25 +668,232 @@ function AdminDashboard() {
             </div>
           )}
 
-          {tab === "DELIVERY_OPS" && (
+          {tab === "RENTALS" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card">
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
                 <div className="relative min-w-[220px] flex-1">
                   <SearchIcon
                     size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#5C6873]"
+                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
+                  />
+                  <input
+                    value={rentalSearch}
+                    onChange={(e) => setRentalSearch(e.target.value)}
+                    placeholder="Search Rental ID, item title, owner, or renter..."
+                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
+                  />
+                </div>
+                <select
+                  value={rentalStatusFilter}
+                  onChange={(e) => setRentalStatusFilter(e.target.value)}
+                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+                >
+                  <option value="">All Rental Statuses</option>
+                  <option value="CONFIRMED">CONFIRMED</option>
+                  <option value="PICKUP_PENDING">PICKUP_PENDING</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="RETURN_PENDING">RETURN_PENDING</option>
+                  <option value="RETURNED">RETURNED</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </div>
+
+              <Card
+                title="Platform Rental Monitoring"
+                subtitle="Read-only monitoring across all confirmed, active, returned, and cancelled rental agreements"
+              >
+                {filteredRentals.length === 0 ? (
+                  <EmptyState
+                    icon={<CalendarIcon size={22} />}
+                    title="No Matching Rentals"
+                    description="Adjust status filters or wait for participants to confirm agreements."
+                  />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
+                          <th className="py-2.5 pr-4">Rental ID</th>
+                          <th className="py-2.5 pr-4">Item</th>
+                          <th className="py-2.5 pr-4">Owner ↔ Renter</th>
+                          <th className="py-2.5 pr-4">Fulfillment</th>
+                          <th className="py-2.5 pr-4">Agreed Total</th>
+                          <th className="py-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EAEAEA]">
+                        {filteredRentals.map((r) => (
+                          <tr key={r.id} className="hover:bg-[#FFF9E8]">
+                            <td className="py-3 pr-4 font-mono font-bold text-[#242424]">
+                              {r.rental_code}
+                            </td>
+                            <td className="py-3 pr-4 font-semibold text-[#242424]">
+                              {r.item_title_snapshot}
+                            </td>
+                            <td className="py-3 pr-4 text-[#737373]">
+                              {r.owner_name} → {r.renter_name}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <Badge tone="neutral">
+                                {r.pickup_mode} / {r.return_mode}
+                              </Badge>
+                            </td>
+                            <td className="py-3 pr-4 font-bold text-[#242424]">
+                              ₹{(r.agreed_total_rental_paise / 100).toFixed(0)}
+                            </td>
+                            <td className="py-3">
+                              <Badge
+                                tone={
+                                  r.status === "ACTIVE" ||
+                                  r.status === "RETURNED" ||
+                                  r.status === "COMPLETED"
+                                    ? "success"
+                                    : r.status === "CANCELLED"
+                                      ? "neutral"
+                                      : "accent"
+                                }
+                              >
+                                {r.status}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {tab === "CATEGORIES" && (
+            <div className="space-y-6">
+              <Card
+                title="Create Category or Subcategory"
+                subtitle="Categories created here immediately populate homepage tiles, owner wizards, and renter filters"
+              >
+                <form
+                  onSubmit={handleCreateCategory}
+                  className="grid gap-3 md:grid-cols-3"
+                >
+                  <Input
+                    label="Category Name"
+                    value={catName}
+                    onChange={(e) => setCatName(e.target.value)}
+                    placeholder="e.g. Cinema Cameras"
+                    required
+                  />
+                  <Input
+                    label="Slug (Optional)"
+                    value={catSlug}
+                    onChange={(e) => setCatSlug(e.target.value)}
+                    placeholder="cinema-cameras"
+                  />
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                      Parent Category
+                    </label>
+                    <select
+                      value={catParentId}
+                      onChange={(e) => setCatParentId(e.target.value)}
+                      className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+                    >
+                      <option value="">Top-Level Main Category</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          Subcategory under {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Input
+                    label="Icon Key"
+                    value={catIconName}
+                    onChange={(e) => setCatIconName(e.target.value)}
+                    placeholder="camera, gamepad, mic, wrench..."
+                  />
+                  <Input
+                    label="Image URL (Optional)"
+                    value={catImageUrl}
+                    onChange={(e) => setCatImageUrl(e.target.value)}
+                    placeholder="/images/categories/cameras-drones.jpg"
+                  />
+                  <Input
+                    label="Description"
+                    value={catDescription}
+                    onChange={(e) => setCatDescription(e.target.value)}
+                    placeholder="Short marketplace subtitle"
+                  />
+                  <div className="md:col-span-3">
+                    <Button type="submit" variant="primary">
+                      <PlusIcon size={15} /> Create Category
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {categories.map((cat) => (
+                  <Card
+                    key={cat.id}
+                    title={cat.name}
+                    subtitle={`Slug: ${cat.slug} • Attributes: ${cat.attribute_schema.length} • Items: ${cat.item_count}`}
+                    headerExtra={
+                      <div className="flex items-center gap-2">
+                        <Badge tone={cat.is_active ? "success" : "neutral"}>
+                          {cat.is_active ? "ACTIVE" : "DISABLED"}
+                        </Badge>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleToggleCategory(cat)}
+                        >
+                          {cat.is_active ? "Disable" : "Enable"}
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <div className="flex items-center gap-2 text-xs text-[#737373]">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF1BD] text-[#242424]">
+                        <CategoryIcon name={cat.icon_name} size={15} />
+                      </span>
+                      <span>{cat.description ?? "No description"}</span>
+                    </div>
+                    {cat.subcategories.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EAEAEA] pt-3">
+                        {cat.subcategories.map((sub) => (
+                          <Badge key={sub.id} tone="neutral">
+                            {sub.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "DELIVERY_OPS" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
+                <div className="relative min-w-[220px] flex-1">
+                  <SearchIcon
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
                   />
                   <input
                     value={jobSearch}
                     onChange={(e) => setJobSearch(e.target.value)}
                     placeholder="Search Job Code, Rental ID, or City..."
-                    className="w-full rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] py-2 pl-9 pr-3 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
                   />
                 </div>
                 <select
                   value={jobStatusFilter}
                   onChange={(e) => setJobStatusFilter(e.target.value)}
-                  className="rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                 >
                   <option value="">All Job Statuses</option>
                   <option value="PENDING_ASSIGNMENT">PENDING_ASSIGNMENT</option>
@@ -619,7 +944,7 @@ function AdminDashboard() {
                       </div>
                     }
                   >
-                    <p className="text-xs text-[#34495E]">
+                    <p className="text-xs text-[#242424]">
                       <strong>Route:</strong> {job.origin_address} →{" "}
                       {job.destination_address}
                     </p>
@@ -648,13 +973,13 @@ function AdminDashboard() {
                         Inspect Handover Audit
                       </Button>
                       {(jobHandovers[job.id] ?? []).length > 0 && (
-                        <div className="mt-2 space-y-1.5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3 text-xs text-[#34495E]">
+                        <div className="mt-2 space-y-1.5 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
                           {jobHandovers[job.id].map((h) => (
                             <div
                               key={h.id}
                               className="flex flex-wrap items-center justify-between gap-2"
                             >
-                              <span className="font-semibold text-[#172B40]">
+                              <span className="font-semibold text-[#242424]">
                                 {h.handover_type}
                               </span>
                               <span>
@@ -674,7 +999,7 @@ function AdminDashboard() {
                     {(job.status === "PENDING_ASSIGNMENT" ||
                       job.status === "OFFERED" ||
                       job.status === "FAILED") && (
-                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F2F4F5] pt-3">
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#EAEAEA] pt-3">
                         <select
                           value={
                             assignPartnerIds[job.id] ??
@@ -687,7 +1012,7 @@ function AdminDashboard() {
                               [job.id]: e.target.value,
                             }))
                           }
-                          className="rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                          className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                         >
                           <option value="">Select approved partner</option>
                           {approvedPartners.map((p) => (
@@ -724,76 +1049,95 @@ function AdminDashboard() {
 
           {tab === "CATALOG" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card">
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
                 <div className="relative min-w-[240px] flex-1">
                   <SearchIcon
                     size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#5C6873]"
+                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
                   />
                   <input
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
-                    placeholder="Filter active listings by title, category, city, or owner..."
-                    className="w-full rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] py-2 pl-9 pr-3 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                    placeholder="Filter listings by title, category, city, or owner..."
+                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
                   />
                 </div>
-                <Badge tone="neutral">
-                  {filteredCatalog.length} Active Public Listing(s)
-                </Badge>
+                <select
+                  value={catalogStatusFilter}
+                  onChange={(e) => setCatalogStatusFilter(e.target.value)}
+                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="ACTIVE">Active Only</option>
+                  <option value="PAUSED">Paused Only</option>
+                </select>
               </div>
 
               <Card
-                title="Marketplace Catalog Inspector"
-                subtitle="Live rental-only listings returned by public catalog API; use Disputes & Moderation to review reported content"
+                title="Listing Moderation Queue"
+                subtitle="Inspect owner listings across the marketplace and pause or restore violating listings"
               >
                 {filteredCatalog.length === 0 ? (
                   <EmptyState
                     icon={<PackageIcon size={22} />}
-                    title="No Catalog Listings Match"
+                    title="No Listings Match Filter"
                     description="Adjust search terms or publish listings from an Owner account."
                   />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE1E5] text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
                           <th className="py-2.5 pr-4">Listing</th>
                           <th className="py-2.5 pr-4">Category</th>
                           <th className="py-2.5 pr-4">Owner</th>
                           <th className="py-2.5 pr-4">Area</th>
-                          <th className="py-2.5 pr-4">Daily / Deposit</th>
-                          <th className="py-2.5">Fulfillment</th>
+                          <th className="py-2.5 pr-4">Rate / Deposit</th>
+                          <th className="py-2.5 pr-4">Status</th>
+                          <th className="py-2.5 text-right">Moderation</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#F2F4F5]">
+                      <tbody className="divide-y divide-[#EAEAEA]">
                         {filteredCatalog.map((item) => (
-                          <tr key={item.id} className="hover:bg-[#F8FAFB]">
-                            <td className="py-3 pr-4 font-semibold text-[#172B40]">
+                          <tr key={item.id} className="hover:bg-[#FFF9E8]">
+                            <td className="py-3 pr-4 font-bold text-[#242424]">
                               {item.title}
                             </td>
                             <td className="py-3 pr-4">
-                              <Badge tone="neutral">{item.category}</Badge>
+                              <Badge tone="neutral">
+                                {item.category}
+                                {item.subcategory_name
+                                  ? ` • ${item.subcategory_name}`
+                                  : ""}
+                              </Badge>
                             </td>
-                            <td className="py-3 pr-4 text-[#34495E]">
+                            <td className="py-3 pr-4 text-[#242424]">
                               {item.owner.full_name}
                             </td>
-                            <td className="py-3 pr-4 text-[#5C6873]">
+                            <td className="py-3 pr-4 text-[#737373]">
                               {item.neighborhood
                                 ? `${item.neighborhood}, ${item.city}`
                                 : item.city}
                             </td>
-                            <td className="py-3 pr-4 font-semibold text-[#172B40]">
+                            <td className="py-3 pr-4 font-semibold text-[#242424]">
                               ₹{(item.daily_rate_paise / 100).toFixed(0)}/d • ₹
                               {(item.security_deposit_paise / 100).toFixed(0)}
                             </td>
-                            <td className="py-3">
-                              <div className="flex flex-wrap gap-1">
-                                <Badge tone="success">SELF</Badge>
-                                {(item.allows_delivery_pickup ||
-                                  item.allows_delivery_return) && (
-                                  <Badge tone="accent">DELIVERY</Badge>
-                                )}
-                              </div>
+                            <td className="py-3 pr-4">
+                              <Badge
+                                tone={item.is_active ? "success" : "danger"}
+                              >
+                                {item.is_active ? "ACTIVE" : "PAUSED"}
+                              </Badge>
+                            </td>
+                            <td className="py-3 text-right">
+                              <Button
+                                size="sm"
+                                variant={item.is_active ? "outline" : "primary"}
+                                onClick={() => void handleModerateListing(item)}
+                              >
+                                {item.is_active ? "Pause Listing" : "Restore"}
+                              </Button>
                             </td>
                           </tr>
                         ))}
@@ -872,15 +1216,15 @@ function AdminDashboard() {
                     {complaints.map((c) => (
                       <div
                         key={c.id}
-                        className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-sm"
+                        className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-sm"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-[#172B40]">
+                          <span className="font-bold text-[#242424]">
                             {c.reason_code}
                           </span>
                           <Badge tone="accent">{c.status}</Badge>
                         </div>
-                        <p className="mt-1 text-[#252B32]">{c.description}</p>
+                        <p className="mt-1 text-[#242424]">{c.description}</p>
                         {c.status !== "RESOLVED" &&
                           c.status !== "DISMISSED" && (
                             <div className="mt-3 flex gap-2">
@@ -937,14 +1281,14 @@ function AdminDashboard() {
                     </Badge>
                   }
                 >
-                  <p className="text-2xl font-bold text-[#172B40]">
+                  <p className="text-2xl font-extrabold text-[#242424]">
                     ₹{(plan.monthly_price_paise / 100).toFixed(0)}
-                    <span className="text-xs font-normal text-[#5C6873]">
+                    <span className="text-xs font-normal text-[#737373]">
                       {" "}
                       / {plan.billing_interval_days}d
                     </span>
                   </p>
-                  <p className="mt-2 text-xs text-[#5C6873]">
+                  <p className="mt-2 text-xs text-[#737373]">
                     {plan.description}
                   </p>
                   <div className="mt-4 flex justify-end">
@@ -1042,19 +1386,19 @@ function AdminDashboard() {
                   <div className="relative min-w-[200px] flex-1">
                     <SearchIcon
                       size={14}
-                      className="pointer-events-none absolute left-3 top-2.5 text-[#5C6873]"
+                      className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
                     />
                     <input
                       value={disputeSearch}
                       onChange={(e) => setDisputeSearch(e.target.value)}
                       placeholder="Search Dispute Code or Rental ID..."
-                      className="w-full rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] py-1.5 pl-8 pr-3 text-sm text-[#252B32]"
+                      className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-1.5 pl-8 pr-3 text-sm text-[#242424]"
                     />
                   </div>
                   <select
                     value={disputeStatusFilter}
                     onChange={(e) => setDisputeStatusFilter(e.target.value)}
-                    className="rounded-lg border border-[#DCE1E5] bg-white px-3 py-1.5 text-sm text-[#252B32]"
+                    className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-1.5 text-sm text-[#242424]"
                   >
                     <option value="">All Statuses</option>
                     <option value="OPEN">OPEN</option>
@@ -1069,7 +1413,7 @@ function AdminDashboard() {
                   <select
                     value={disputeCategoryFilter}
                     onChange={(e) => setDisputeCategoryFilter(e.target.value)}
-                    className="rounded-lg border border-[#DCE1E5] bg-white px-3 py-1.5 text-sm text-[#252B32]"
+                    className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-1.5 text-sm text-[#242424]"
                   >
                     <option value="">All Categories</option>
                     <option value="ITEM_DAMAGED">ITEM_DAMAGED</option>
@@ -1101,10 +1445,10 @@ function AdminDashboard() {
                     {filteredDisputes.map((dsp) => (
                       <div
                         key={dsp.id}
-                        className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-xs"
+                        className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-[#172B40]">
+                          <span className="text-sm font-bold text-[#242424]">
                             {dsp.dispute_code} • Rental {dsp.rental_code} •{" "}
                             {dsp.category}
                           </span>
@@ -1121,12 +1465,12 @@ function AdminDashboard() {
                             {dsp.status}
                           </Badge>
                         </div>
-                        <p className="mt-1.5 text-sm font-semibold text-[#252B32]">
+                        <p className="mt-1.5 text-sm font-semibold text-[#242424]">
                           {dsp.title}
                         </p>
-                        <p className="mt-1 text-[#34495E]">{dsp.description}</p>
+                        <p className="mt-1 text-[#737373]">{dsp.description}</p>
                         {dsp.internal_admin_notes && (
-                          <div className="mt-2 rounded-lg border border-[#DCE1E5] bg-white p-2.5 text-[#172B40]">
+                          <div className="mt-2 rounded-xl border border-[#EAEAEA] bg-white p-2.5 text-[#242424]">
                             <strong>Admin-Only Internal Notes:</strong>{" "}
                             {dsp.internal_admin_notes}
                           </div>
@@ -1152,10 +1496,10 @@ function AdminDashboard() {
 
                         {(disputeEvidenceMap[dsp.rental_id] ?? []).length >
                           0 && (
-                          <div className="mt-3 space-y-2 rounded-xl border border-[#DCE1E5] bg-white p-3">
+                          <div className="mt-3 space-y-2 rounded-xl border border-[#EAEAEA] bg-white p-3">
                             {disputeEvidenceMap[dsp.rental_id].map((cp) => (
                               <div key={cp.id}>
-                                <p className="font-semibold text-[#172B40]">
+                                <p className="font-semibold text-[#242424]">
                                   {cp.stage} ({cp.status})
                                   {cp.exception_reason
                                     ? ` — Exception: ${cp.exception_reason}`
@@ -1165,7 +1509,7 @@ function AdminDashboard() {
                                   {cp.evidence_items.map((ev) => (
                                     <div
                                       key={ev.id}
-                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F8FAFB] px-2.5 py-1.5"
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FFF9E8] px-2.5 py-1.5"
                                     >
                                       <span>
                                         [{ev.submitter_role}] {ev.safe_filename}{" "}
@@ -1204,14 +1548,14 @@ function AdminDashboard() {
                                     <video
                                       controls
                                       src={p.url}
-                                      className="max-h-44 rounded-lg border border-[#DCE1E5]"
+                                      className="max-h-44 rounded-lg border border-[#EAEAEA]"
                                     />
                                   ) : (
                                     // eslint-disable-next-line @next/next/no-img-element
                                     <img
                                       src={p.url}
                                       alt="Evidence"
-                                      className="max-h-44 rounded-lg border border-[#DCE1E5]"
+                                      className="max-h-44 rounded-lg border border-[#EAEAEA]"
                                     />
                                   )}
                                 </div>
@@ -1222,7 +1566,7 @@ function AdminDashboard() {
 
                         <div className="mt-3 grid gap-2 sm:grid-cols-3">
                           <Input
-                            label="Admin Internal Note (Hidden from Users)"
+                            label="Admin Internal Note (Hidden)"
                             value={internalNoteInputs[dsp.id] ?? ""}
                             onChange={(e) =>
                               setInternalNoteInputs((prev) => ({
@@ -1350,7 +1694,7 @@ function AdminDashboard() {
                   <EmptyState
                     icon={<CheckCircleIcon size={20} />}
                     title="No Reviews Recorded"
-                    description="Completed rental reviews and moderation reports will appear here."
+                    description="Completed rental reviews and moderation reports appear here."
                   />
                 ) : (
                   <div className="space-y-3">
@@ -1361,17 +1705,17 @@ function AdminDashboard() {
                       return (
                         <div
                           key={rev.id}
-                          className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5 text-xs"
+                          className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-[#172B40]">
+                            <span className="font-bold text-[#242424]">
                               {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
                               {rev.overall_rating}/5 ★ • Reports:{" "}
                               {reports.length}
                             </span>
                             <Badge tone="accent">{rev.moderation_status}</Badge>
                           </div>
-                          <p className="mt-1.5 text-sm text-[#252B32]">
+                          <p className="mt-1.5 text-sm text-[#242424]">
                             {rev.comment}
                           </p>
                           <div className="mt-3 flex flex-wrap gap-2">
@@ -1415,23 +1759,23 @@ function AdminDashboard() {
 
           {tab === "USERS" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card">
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
                 <div className="relative min-w-[220px] flex-1">
                   <SearchIcon
                     size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#5C6873]"
+                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
                   />
                   <input
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                     placeholder="Search user name or email..."
-                    className="w-full rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] py-2 pl-9 pr-3 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
                   />
                 </div>
                 <select
                   value={userRoleFilter}
                   onChange={(e) => setUserRoleFilter(e.target.value)}
-                  className="rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                 >
                   <option value="">All Roles</option>
                   <option value="OWNER">OWNER</option>
@@ -1479,7 +1823,7 @@ function AdminDashboard() {
                     >
                       <div className="space-y-3">
                         {u.delivery_partner_profile && (
-                          <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3 text-xs text-[#34495E]">
+                          <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
                             <strong>Vehicle:</strong>{" "}
                             {u.delivery_partner_profile.vehicle_type}
                             {u.delivery_partner_profile.vehicle_details

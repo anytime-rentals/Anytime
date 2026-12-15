@@ -10,9 +10,9 @@ export interface AlertProps {
 }
 
 const alertStyles: Record<AlertTone, string> = {
-  info: "border-[#34495E]/25 bg-[#F8FAFB] text-[#172B40]",
-  success: "border-[#1E7E4E]/30 bg-[#1E7E4E]/10 text-[#155D39]",
-  error: "border-[#B9382C]/30 bg-[#B9382C]/10 text-[#8F281E]",
+  info: "border-[#E9AD16]/40 bg-[#FFF1BD]/60 text-[#242424]",
+  success: "border-[#BBF7D0] bg-[#EAF7EE] text-[#166534]",
+  error: "border-[#FECACA] bg-[#FEECEB] text-[#9B2B21]",
 };
 
 export function Alert({
@@ -23,7 +23,7 @@ export function Alert({
   return (
     <div
       role="alert"
-      className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm shadow-xs ${alertStyles[tone]} ${className}`}
+      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-xs ${alertStyles[tone]} ${className}`}
     >
       <span className="mt-0.5 shrink-0">
         {tone === "success" ? (

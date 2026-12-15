@@ -17,19 +17,19 @@ export function Card({
 }: CardProps) {
   return (
     <section
-      className={`rounded-xl border border-[#DCE1E5] bg-white p-5 shadow-card ${className}`}
+      className={`rounded-2xl border border-[#EAEAEA] bg-white p-5 shadow-card ${className}`}
       {...props}
     >
       {(title || subtitle || headerExtra) && (
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[#F2F4F5] pb-3.5">
+        <header className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[#EAEAEA] pb-3.5">
           <div className="min-w-0 flex-1">
             {title && (
-              <h2 className="text-base font-semibold tracking-tight text-[#172B40]">
+              <h2 className="text-base font-bold tracking-tight text-[#242424]">
                 {title}
               </h2>
             )}
             {subtitle && (
-              <p className="mt-0.5 text-xs leading-relaxed text-[#5C6873]">
+              <p className="mt-0.5 text-xs leading-relaxed text-[#737373]">
                 {subtitle}
               </p>
             )}

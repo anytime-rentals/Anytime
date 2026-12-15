@@ -1,13 +1,16 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.config import Settings, get_settings
 from app.core.deps import AuthContext, require_roles
 from app.core.enums import UserRole
+from app.core.exceptions import AnytimeError
 from app.database import get_db
+from app.modules.evidence_disputes import get_storage_dep
 from app.modules.listings.service import (
     add_availability_block,
     add_item_media,
@@ -18,6 +21,7 @@ from app.modules.listings.service import (
     get_item_detail,
     list_owner_items,
     update_item,
+    upload_listing_photo,
 )
 from app.schemas import (
     AvailabilityBlockCreateRequest,
@@ -26,9 +30,11 @@ from app.schemas import (
     ItemDiscoveryResponse,
     ItemMediaCreateRequest,
     ItemMediaOut,
+    ItemMediaUploadOut,
     ItemOut,
     ItemUpdateRequest,
 )
+from app.services.storage import StorageProviderProtocol
 
 router = APIRouter(prefix="/items", tags=["items"])
 
@@ -39,6 +45,8 @@ def get_items(
     q: Annotated[str | None, Query()] = None,
     city: Annotated[str | None, Query()] = None,
     category: Annotated[str | None, Query()] = None,
+    category_id: Annotated[UUID | None, Query()] = None,
+    subcategory_id: Annotated[UUID | None, Query()] = None,
     min_daily_rate_paise: Annotated[int | None, Query(ge=0)] = None,
     max_daily_rate_paise: Annotated[int | None, Query(ge=0)] = None,
     delivery_pickup_only: Annotated[bool, Query()] = False,
@@ -48,6 +56,7 @@ def get_items(
     radius_km: Annotated[float | None, Query(gt=0, le=500)] = None,
     start_at: Annotated[datetime | None, Query()] = None,
     end_at: Annotated[datetime | None, Query()] = None,
+    sort: Annotated[Literal["newest", "price_asc", "price_desc", "distance"], Query()] = "newest",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ItemDiscoveryResponse:
@@ -57,6 +66,8 @@ def get_items(
         q=q,
         city=city,
         category=category,
+        category_id=category_id,
+        subcategory_id=subcategory_id,
         min_daily_rate_paise=min_daily_rate_paise,
         max_daily_rate_paise=max_daily_rate_paise,
         delivery_pickup_only=delivery_pickup_only,
@@ -66,8 +77,60 @@ def get_items(
         radius_km=radius_km,
         start_at=start_at,
         end_at=end_at,
+        sort=sort,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.post(
+    "/media/upload",
+    response_model=ItemMediaUploadOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_upload_listing_photo(
+    request: Request,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.OWNER))],
+    storage: Annotated[StorageProviderProtocol, Depends(get_storage_dep)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ItemMediaUploadOut:
+    """Upload a real owner product photo to private MinIO/S3 object storage."""
+    body = await request.body()
+    content_type = request.headers.get("content-type", "image/jpeg")
+    return upload_listing_photo(
+        owner_id=auth_ctx.user.id,
+        content=body,
+        content_type=content_type,
+        storage=storage,
+        api_v1_prefix=settings.api_v1_prefix,
+    )
+
+
+@router.get("/media-content/{object_key:path}")
+def get_listing_media_content(
+    object_key: str,
+    storage: Annotated[StorageProviderProtocol, Depends(get_storage_dep)],
+) -> Response:
+    """Serve catalog listing photos from private MinIO/S3 storage safely."""
+    normalized = object_key.lstrip("/")
+    if not normalized.startswith("items/catalog/") or ".." in normalized:
+        raise AnytimeError(
+            code="FORBIDDEN",
+            message="Only catalog listing photos can be served from this endpoint.",
+            status_code=403,
+        )
+    obj = storage.get_object_bytes(object_key=normalized)
+    if obj is None:
+        raise AnytimeError(
+            code="MEDIA_NOT_FOUND",
+            message="Listing image was not found.",
+            status_code=404,
+        )
+    content, content_type = obj
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 

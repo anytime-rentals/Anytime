@@ -19,6 +19,13 @@ from app.schemas.auth import (
     UserProfileUpdateRequest,
     UserSummaryOut,
 )
+from app.schemas.category import (
+    CategoryAttributeField,
+    CategoryCreateRequest,
+    CategoryOut,
+    CategorySubOut,
+    CategoryUpdateRequest,
+)
 from app.schemas.common import ApiErrorPayload, ApiResponse, HealthResponse
 from app.schemas.delivery import (
     AdminAuditLogOut,
@@ -77,6 +84,7 @@ from app.schemas.item import (
     ItemDiscoveryResponse,
     ItemMediaCreateRequest,
     ItemMediaOut,
+    ItemMediaUploadOut,
     ItemOut,
     ItemOwnerOut,
     ItemUpdateRequest,
@@ -181,10 +189,16 @@ __all__ = [
     "HandoverVerificationOut",
     "HandoverVerifyOut",
     "HealthResponse",
+    "CategoryAttributeField",
+    "CategoryCreateRequest",
+    "CategoryOut",
+    "CategorySubOut",
+    "CategoryUpdateRequest",
     "ItemCreateRequest",
     "ItemDiscoveryResponse",
     "ItemMediaCreateRequest",
     "ItemMediaOut",
+    "ItemMediaUploadOut",
     "ItemOut",
     "ItemOwnerOut",
     "ItemUpdateRequest",

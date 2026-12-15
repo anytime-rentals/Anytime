@@ -42,7 +42,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#172B40]/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#242424]/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -51,15 +51,15 @@ export function Modal({
       }}
     >
       <div
-        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#DCE1E5] bg-white shadow-xl sm:rounded-xl ${maxWidthClasses[maxWidth]}`}
+        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#EAEAEA] bg-white shadow-xl sm:rounded-2xl ${maxWidthClasses[maxWidth]}`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#DCE1E5] bg-[#F8FAFB] px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#EAEAEA] bg-[#FFF9E8] px-5 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold text-[#172B40]">
+            <h2 className="truncate text-lg font-bold text-[#242424]">
               {title}
             </h2>
             {subtitle && (
-              <p className="mt-0.5 truncate text-xs text-[#5C6873]">
+              <p className="mt-0.5 truncate text-xs text-[#737373]">
                 {subtitle}
               </p>
             )}
@@ -70,7 +70,7 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE1E5] bg-white text-[#34495E] transition hover:bg-[#F2F4F5] hover:text-[#172B40] focus:outline-none focus:ring-2 focus:ring-[#D99A36]/40"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#EAEAEA] bg-white text-[#737373] transition hover:bg-[#FFF1BD] hover:text-[#242424] focus:outline-none focus:ring-2 focus:ring-[#D99B00]/40"
             >
               <XIcon size={16} />
             </button>

@@ -380,12 +380,12 @@ export function EvidenceDisputesPanel({
             return (
               <div
                 key={cp.id}
-                className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-sm"
+                className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-sm"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE1E5] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] pb-3">
                   <div className="flex items-center gap-2">
-                    <CameraIcon size={16} className="text-[#172B40]" />
-                    <span className="font-bold text-[#172B40]">
+                    <CameraIcon size={16} className="text-[#242424]" />
+                    <span className="font-bold text-[#242424]">
                       {cp.stage} Checkpoint
                     </span>
                   </div>
@@ -403,9 +403,9 @@ export function EvidenceDisputesPanel({
                 </div>
 
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs">
+                  <div className="rounded-lg border border-[#EAEAEA] bg-white p-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#172B40]">
+                      <span className="font-semibold text-[#242424]">
                         Owner Evidence
                       </span>
                       <Badge
@@ -426,15 +426,15 @@ export function EvidenceDisputesPanel({
                             : "Pending"}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-[#5C6873]">
+                    <p className="mt-1 text-[#737373]">
                       Uploaded: {cp.owner_uploaded_photos}/{cp.min_photo_count}+
                       required photos
                     </p>
                   </div>
 
-                  <div className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs">
+                  <div className="rounded-lg border border-[#EAEAEA] bg-white p-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#172B40]">
+                      <span className="font-semibold text-[#242424]">
                         Renter Evidence
                       </span>
                       <Badge
@@ -455,7 +455,7 @@ export function EvidenceDisputesPanel({
                             : "Pending"}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-[#5C6873]">
+                    <p className="mt-1 text-[#737373]">
                       Uploaded: {cp.renter_uploaded_photos}/
                       {cp.min_photo_count}+ required photos
                     </p>
@@ -474,10 +474,10 @@ export function EvidenceDisputesPanel({
                     {cp.evidence_items.map((ev) => (
                       <div
                         key={ev.id}
-                        className="rounded-xl border border-[#DCE1E5] bg-white p-3 text-xs shadow-xs"
+                        className="rounded-xl border border-[#EAEAEA] bg-white p-3 text-xs shadow-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="truncate font-semibold text-[#172B40]">
+                          <span className="truncate font-semibold text-[#242424]">
                             [{ev.submitter_role}] {ev.safe_filename}
                           </span>
                           <Badge
@@ -491,14 +491,14 @@ export function EvidenceDisputesPanel({
                           </Badge>
                         </div>
                         {ev.is_append_only && (
-                          <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-[#B57514]">
+                          <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-[#D99B00]">
                             Append-Only Dispute Record
                           </span>
                         )}
                         {(ev.condition_notes ||
                           ev.accessories_notes ||
                           ev.visible_defects_notes) && (
-                          <p className="mt-1.5 text-[#34495E]">
+                          <p className="mt-1.5 text-[#242424]">
                             {ev.condition_notes
                               ? `Condition: ${ev.condition_notes}. `
                               : ""}
@@ -537,7 +537,7 @@ export function EvidenceDisputesPanel({
                             )}
                         </div>
                         {previewUrls[ev.id] && (
-                          <div className="mt-2.5 overflow-hidden rounded-lg border border-[#DCE1E5]">
+                          <div className="mt-2.5 overflow-hidden rounded-lg border border-[#EAEAEA]">
                             {previewUrls[ev.id].mediaType === "VIDEO" ? (
                               <video
                                 controls
@@ -560,7 +560,7 @@ export function EvidenceDisputesPanel({
                 )}
 
                 {!cp.locked_at && rental.status !== "CANCELLED" && (
-                  <div className="mt-4 flex flex-wrap items-end gap-2.5 border-t border-[#DCE1E5] pt-3">
+                  <div className="mt-4 flex flex-wrap items-end gap-2.5 border-t border-[#EAEAEA] pt-3">
                     {!myConfirmed && !myLocked && (
                       <Button
                         variant="accent"
@@ -579,7 +579,7 @@ export function EvidenceDisputesPanel({
                           e.target.value as EvidenceMissingReason,
                         )
                       }
-                      className="rounded-lg border border-[#DCE1E5] bg-white px-2.5 py-1.5 text-xs text-[#252B32]"
+                      className="rounded-lg border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#242424]"
                     >
                       <option value="OWNER_MISSING">Owner did not submit</option>
                       <option value="RENTER_MISSING">
@@ -592,7 +592,7 @@ export function EvidenceDisputesPanel({
                       value={exceptionNotes}
                       onChange={(e) => setExceptionNotes(e.target.value)}
                       placeholder="Missing evidence exception note..."
-                      className="min-w-[180px] flex-1 rounded-lg border border-[#DCE1E5] bg-white px-3 py-1.5 text-xs text-[#252B32]"
+                      className="min-w-[180px] flex-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#242424]"
                     />
                     <Button
                       variant="outline"
@@ -611,14 +611,14 @@ export function EvidenceDisputesPanel({
           {rental.status !== "CANCELLED" && (
             <form
               onSubmit={handleUploadEvidence}
-              className="space-y-4 rounded-xl border border-[#DCE1E5] bg-white p-4"
+              className="space-y-4 rounded-xl border border-[#EAEAEA] bg-white p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-bold text-[#172B40]">
+                  <p className="text-sm font-bold text-[#242424]">
                     Upload Condition Photo or Short Video
                   </p>
-                  <p className="text-xs text-[#5C6873]">
+                  <p className="text-xs text-[#737373]">
                     Direct-to-MinIO presigned upload (JPEG, PNG, WebP, MP4,
                     WebM, MOV)
                   </p>
@@ -628,16 +628,16 @@ export function EvidenceDisputesPanel({
                   onChange={(e) =>
                     setStageSelect(e.target.value as ConditionStage)
                   }
-                  className="rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] px-3 py-1.5 text-xs font-semibold text-[#172B40]"
+                  className="rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-1.5 text-xs font-semibold text-[#242424]"
                 >
                   <option value="PRE_HANDOVER">Stage: PRE_HANDOVER</option>
                   <option value="POST_RETURN">Stage: POST_RETURN</option>
                 </select>
               </div>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#C6CDD4] bg-[#F8FAFB] p-5 text-center transition hover:border-[#172B40]">
-                <UploadCloudIcon size={24} className="text-[#34495E]" />
-                <span className="mt-2 text-xs font-semibold text-[#172B40]">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E9AD16] bg-[#FFF9E8] p-5 text-center transition hover:border-[#242424]">
+                <UploadCloudIcon size={24} className="text-[#242424]" />
+                <span className="mt-2 text-xs font-semibold text-[#242424]">
                   {selectedFile
                     ? `Selected: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`
                     : "Click to choose condition photo or short video"}
@@ -653,7 +653,7 @@ export function EvidenceDisputesPanel({
               </label>
 
               {localFilePreview && (
-                <div className="overflow-hidden rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] p-2">
+                <div className="overflow-hidden rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={localFilePreview}
@@ -714,10 +714,10 @@ export function EvidenceDisputesPanel({
           {canReview && (
             <form
               onSubmit={handleSubmitReview}
-              className="space-y-4 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4"
+              className="space-y-4 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4"
             >
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#242424]">
                   Overall Rating
                 </p>
                 <div className="mt-1.5 flex items-center gap-1.5">
@@ -728,8 +728,8 @@ export function EvidenceDisputesPanel({
                       onClick={() => setOverallRating(String(score))}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
                         Number(overallRating) >= score
-                          ? "border-[#D99A36] bg-[#D99A36]/20 text-[#8A5B12]"
-                          : "border-[#DCE1E5] bg-white text-[#5C6873]"
+                          ? "border-[#D99B00] bg-[#D99B00]/20 text-[#7A5500]"
+                          : "border-[#EAEAEA] bg-white text-[#737373]"
                       }`}
                     >
                       <StarIcon size={13} /> {score}
@@ -787,20 +787,20 @@ export function EvidenceDisputesPanel({
               {reviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="rounded-xl border border-[#DCE1E5] bg-white p-4 text-xs shadow-xs"
+                  className="rounded-xl border border-[#EAEAEA] bg-white p-4 text-xs shadow-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-[#172B40]">
+                    <span className="text-sm font-semibold text-[#242424]">
                       {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
-                      <span className="text-[#B57514]">
+                      <span className="text-[#D99B00]">
                         {rev.overall_rating}/5 ★
                       </span>
                     </span>
                     <Badge tone="neutral">{rev.moderation_status}</Badge>
                   </div>
-                  <p className="mt-1.5 text-sm text-[#252B32]">{rev.comment}</p>
+                  <p className="mt-1.5 text-sm text-[#242424]">{rev.comment}</p>
                   {rev.reviewer_id !== user.id && (
-                    <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-[#F2F4F5] pt-3">
+                    <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-[#FFF9E8] pt-3">
                       <div className="min-w-[200px] flex-1">
                         <Input
                           label="Report Reason"
@@ -870,10 +870,10 @@ export function EvidenceDisputesPanel({
               {disputes.map((dsp) => (
                 <div
                   key={dsp.id}
-                  className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-xs"
+                  className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#172B40]">
+                    <span className="text-sm font-bold text-[#242424]">
                       {dsp.dispute_code} • {dsp.category} — {dsp.title}
                     </span>
                     <Badge
@@ -889,7 +889,7 @@ export function EvidenceDisputesPanel({
                       {dsp.status}
                     </Badge>
                   </div>
-                  <p className="mt-1.5 text-sm text-[#252B32]">
+                  <p className="mt-1.5 text-sm text-[#242424]">
                     {dsp.description}
                   </p>
                   {dsp.additional_info_prompt && (
@@ -904,7 +904,7 @@ export function EvidenceDisputesPanel({
                       Resolution Decision: {dsp.resolution_summary}
                     </Alert>
                   )}
-                  <p className="mt-2 font-medium text-[#5C6873]">
+                  <p className="mt-2 font-medium text-[#737373]">
                     Attached Evidence: {dsp.evidence_links.length} item(s)
                   </p>
 
@@ -913,17 +913,17 @@ export function EvidenceDisputesPanel({
                       {dsp.messages.map((m) => (
                         <div
                           key={m.id}
-                          className="flex items-start gap-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2"
+                          className="flex items-start gap-2 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2"
                         >
                           <MessageSquareIcon
                             size={13}
-                            className="mt-0.5 text-[#34495E]"
+                            className="mt-0.5 text-[#242424]"
                           />
                           <div>
-                            <span className="font-semibold text-[#172B40]">
+                            <span className="font-semibold text-[#242424]">
                               [{m.sender_role}]
                             </span>{" "}
-                            <span className="text-[#252B32]">
+                            <span className="text-[#242424]">
                               {m.message_text}
                             </span>
                           </div>
@@ -933,7 +933,7 @@ export function EvidenceDisputesPanel({
                   )}
 
                   {dsp.status !== "CLOSED" && dsp.status !== "REJECTED" && (
-                    <div className="mt-4 space-y-3 border-t border-[#DCE1E5] pt-3">
+                    <div className="mt-4 space-y-3 border-t border-[#EAEAEA] pt-3">
                       <div className="flex flex-wrap items-end gap-2">
                         <div className="min-w-[200px] flex-1">
                           <Input
@@ -990,7 +990,7 @@ export function EvidenceDisputesPanel({
                               [dsp.id]: e.target.files?.[0] ?? null,
                             }))
                           }
-                          className="text-xs text-[#252B32]"
+                          className="text-xs text-[#242424]"
                         />
                         <Button
                           variant="outline"
@@ -1010,12 +1010,12 @@ export function EvidenceDisputesPanel({
 
           <form
             onSubmit={handleOpenDispute}
-            className="space-y-4 rounded-xl border border-[#DCE1E5] bg-white p-4"
+            className="space-y-4 rounded-xl border border-[#EAEAEA] bg-white p-4"
           >
-            <p className="text-sm font-bold text-[#172B40]">Open a Dispute</p>
+            <p className="text-sm font-bold text-[#242424]">Open a Dispute</p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#242424]">
                   Category
                 </label>
                 <select
@@ -1023,7 +1023,7 @@ export function EvidenceDisputesPanel({
                   onChange={(e) =>
                     setDisputeCategory(e.target.value as DisputeCategory)
                   }
-                  className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
                 >
                   {DISPUTE_CATEGORIES.map((cat) => (
                     <option key={cat.value} value={cat.value}>
@@ -1048,7 +1048,7 @@ export function EvidenceDisputesPanel({
               required
             />
             {allUploadedEvidence.length > 0 && (
-              <div className="space-y-1.5 text-xs text-[#34495E]">
+              <div className="space-y-1.5 text-xs text-[#242424]">
                 <p className="font-semibold">
                   Attach Existing Uploaded Evidence:
                 </p>
@@ -1058,7 +1058,7 @@ export function EvidenceDisputesPanel({
                     return (
                       <label
                         key={ev.id}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] px-2.5 py-1.5"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] px-2.5 py-1.5"
                       >
                         <input
                           type="checkbox"

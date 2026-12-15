@@ -11,6 +11,9 @@ import type {
   AuthResponse,
   AvailabilityBlock,
   AvailabilityBlockCreateRequest,
+  CategoryCreateRequest,
+  CategoryNode,
+  CategoryUpdateRequest,
   ConditionStage,
   ConfirmNegotiationResponse,
   CounterOfferCreate,
@@ -43,6 +46,7 @@ import type {
   ItemDiscoveryResponse,
   ItemMedia,
   ItemMediaType,
+  ItemMediaUploadResult,
   ItemSummary,
   ItemUpdateRequest,
   LoginRequest,
@@ -493,6 +497,60 @@ export class AnytimeApiClient {
         body: JSON.stringify({ reason_code: reasonCode, description }),
       },
     );
+  }
+
+  resolveMediaUrl(mediaUrl: string): string {
+    if (!mediaUrl) return mediaUrl;
+    if (/^https?:\/\//i.test(mediaUrl) || mediaUrl.startsWith("data:")) {
+      return mediaUrl;
+    }
+    const apiOrigin = this.baseUrl.replace(/\/api\/v1$/, "");
+    if (mediaUrl.startsWith("/api/v1")) {
+      return `${apiOrigin}${mediaUrl}`;
+    }
+    if (mediaUrl.startsWith("/")) {
+      return `${this.baseUrl}${mediaUrl}`;
+    }
+    return mediaUrl;
+  }
+
+  getCategories(): Promise<CategoryNode[]> {
+    return this.request<CategoryNode[]>("/categories", { method: "GET" });
+  }
+
+  getCategory(categoryId: string): Promise<CategoryNode> {
+    return this.request<CategoryNode>(`/categories/${categoryId}`, {
+      method: "GET",
+    });
+  }
+
+  async uploadListingPhoto(file: File): Promise<ItemMediaUploadResult> {
+    const token = this.getAuthToken?.();
+    const headers: Record<string, string> = {
+      "Content-Type": file.type || "image/jpeg",
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(`${this.baseUrl}/items/media/upload`, {
+      method: "POST",
+      headers,
+      body: file,
+    });
+    if (!response.ok) {
+      let msg = `Image upload failed (${response.status})`;
+      try {
+        const err = (await response.json()) as { message?: string };
+        if (err.message) msg = err.message;
+      } catch {
+        // Keep fallback error text.
+      }
+      throw new ApiClientError(response.status, {
+        code: "UPLOAD_ERROR",
+        message: msg,
+      });
+    }
+    return (await response.json()) as ItemMediaUploadResult;
   }
 
   discoverItems(
@@ -1097,6 +1155,46 @@ export class AnytimeApiClient {
 
   getAdminAuditLogs(): Promise<AdminAuditLog[]> {
     return this.request<AdminAuditLog[]>("/admin/audit-logs", {
+      method: "GET",
+    });
+  }
+
+  getAdminCategories(): Promise<CategoryNode[]> {
+    return this.request<CategoryNode[]>("/admin/categories", { method: "GET" });
+  }
+
+  createAdminCategory(payload: CategoryCreateRequest): Promise<CategoryNode> {
+    return this.request<CategoryNode>("/admin/categories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateAdminCategory(
+    categoryId: string,
+    payload: CategoryUpdateRequest,
+  ): Promise<CategoryNode> {
+    return this.request<CategoryNode>(`/admin/categories/${categoryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getAdminItems(isActive?: boolean): Promise<ItemSummary[]> {
+    const qs =
+      isActive === undefined ? "" : `?is_active=${isActive ? "true" : "false"}`;
+    return this.request<ItemSummary[]>(`/admin/items${qs}`, { method: "GET" });
+  }
+
+  moderateAdminItem(itemId: string, isActive: boolean): Promise<ItemSummary> {
+    return this.request<ItemSummary>(
+      `/admin/items/${itemId}/moderation?is_active=${isActive ? "true" : "false"}`,
+      { method: "PATCH" },
+    );
+  }
+
+  getAdminRentals(): Promise<RentalAgreement[]> {
+    return this.request<RentalAgreement[]>("/admin/rentals", {
       method: "GET",
     });
   }

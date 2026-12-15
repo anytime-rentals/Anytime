@@ -186,24 +186,24 @@ export function AnytimeMap({
 
     for (const item of markers) {
       const popupRoot = document.createElement("div");
-      popupRoot.className = "min-w-[160px] space-y-1 text-xs text-[#252B32]";
+      popupRoot.className = "min-w-[170px] space-y-1.5 text-xs text-[#242424]";
 
       if (item.badge) {
         const badgeEl = document.createElement("span");
         badgeEl.className =
-          "inline-block rounded bg-[#F2F4F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#172B40]";
+          "inline-block rounded-full bg-[#FFF1BD] px-2 py-0.5 text-[10px] font-semibold text-[#7A5500]";
         badgeEl.textContent = item.badge;
         popupRoot.appendChild(badgeEl);
       }
 
       const titleEl = document.createElement("p");
-      titleEl.className = "font-semibold text-[#172B40]";
+      titleEl.className = "font-bold text-[#242424]";
       titleEl.textContent = item.title;
       popupRoot.appendChild(titleEl);
 
       if (item.subtitle) {
         const subEl = document.createElement("p");
-        subEl.className = "text-[#34495E]";
+        subEl.className = "text-[#737373]";
         subEl.textContent = item.subtitle;
         popupRoot.appendChild(subEl);
       }
@@ -212,14 +212,14 @@ export function AnytimeMap({
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className =
-          "mt-1 rounded bg-[#172B40] px-2 py-1 text-[11px] font-medium text-white hover:bg-[#34495E]";
-        btn.textContent = "Inspect / Select";
+          "mt-1 rounded-lg bg-[#F5C542] px-2.5 py-1 text-[11px] font-semibold text-[#242424] hover:bg-[#E9AD16]";
+        btn.textContent = "Inspect Listing";
         btn.onclick = () => item.onSelect?.(item.id);
         popupRoot.appendChild(btn);
       }
 
       const popup = new maplibregl.Popup({ offset: 18 }).setDOMContent(popupRoot);
-      const marker = new maplibregl.Marker({ color: item.color ?? "#172B40" })
+      const marker = new maplibregl.Marker({ color: item.color ?? "#242424" })
         .setLngLat([item.longitude, item.latitude])
         .setPopup(popup)
         .addTo(map);
@@ -232,7 +232,7 @@ export function AnytimeMap({
       const userPopup = new maplibregl.Popup({ offset: 16 }).setText(
         userLocation.label ?? "Your Location",
       );
-      const userMarker = new maplibregl.Marker({ color: "#1E7E4E" })
+      const userMarker = new maplibregl.Marker({ color: "#166534" })
         .setLngLat([userLocation.longitude, userLocation.latitude])
         .setPopup(userPopup)
         .addTo(map);
@@ -245,7 +245,7 @@ export function AnytimeMap({
       const pinPopup = new maplibregl.Popup({ offset: 16 }).setText(
         selectedPin.label ?? "Selected Location",
       );
-      const pinMarker = new maplibregl.Marker({ color: "#D99A36" })
+      const pinMarker = new maplibregl.Marker({ color: "#D99B00" })
         .setLngLat([selectedPin.longitude, selectedPin.latitude])
         .setPopup(pinPopup)
         .addTo(map);
@@ -280,7 +280,7 @@ export function AnytimeMap({
             type: "line",
             source: sourceId,
             paint: {
-              "line-color": "#34495E",
+              "line-color": "#D99B00",
               "line-width": 2.5,
               "line-dasharray": [2, 2],
             },
@@ -323,18 +323,18 @@ export function AnytimeMap({
 
   if (mapError) {
     return (
-      <div className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-4 text-xs text-[#34495E]">
-        <p className="font-semibold text-[#172B40]">
+      <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-xs text-[#737373]">
+        <p className="font-semibold text-[#242424]">
           Map Display Fallback Active
         </p>
         <p className="mt-1">{mapError}</p>
-        <p className="mt-1 text-[11px] text-[#5C6873]">{attribution}</p>
+        <p className="mt-1 text-[11px] text-[#737373]">{attribution}</p>
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-[#DCE1E5] bg-white">
+    <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-card">
       <div
         ref={containerRef}
         className={`w-full ${heightClassName} ${
@@ -342,7 +342,7 @@ export function AnytimeMap({
         }`}
         aria-label="OpenStreetMap interactive map"
       />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE1E5] bg-[#F2F4F5] px-3 py-1.5 text-[11px] text-[#5C6873]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEA] bg-[#FFF9E8] px-3.5 py-2 text-[11px] text-[#737373]">
         <span>
           {onSelectLocation
             ? "Click anywhere on the map to move the location pin."
@@ -352,7 +352,7 @@ export function AnytimeMap({
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
           rel="noreferrer"
-          className="font-medium text-[#172B40] underline"
+          className="font-semibold text-[#242424] underline"
         >
           {attribution}
         </a>

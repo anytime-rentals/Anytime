@@ -62,6 +62,8 @@ class StorageProviderProtocol(Protocol):
 
     def delete_object(self, *, object_key: str) -> None: ...
 
+    def get_object_bytes(self, *, object_key: str) -> tuple[bytes, str] | None: ...
+
 
 def _hmac_sha256(key: bytes, msg: str) -> bytes:
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
@@ -323,6 +325,29 @@ class S3MinioStorageProvider:
         except httpx.HTTPError:
             return
 
+    def get_object_bytes(self, *, object_key: str) -> tuple[bytes, str] | None:
+        canonical_uri = f"/{quote(self.bucket, safe='')}/{quote(object_key.lstrip('/'), safe='/')}"
+        headers = self._signed_headers(method="GET", canonical_uri=canonical_uri)
+        try:
+            res = httpx.get(
+                f"{self.endpoint}{canonical_uri}", headers=headers, timeout=10.0
+            )
+        except httpx.HTTPError as exc:
+            raise AnytimeError(
+                code="STORAGE_UNAVAILABLE",
+                message="Unable to load media object from storage.",
+                status_code=503,
+            ) from exc
+        if res.status_code == 404:
+            return None
+        if res.status_code != 200:
+            raise AnytimeError(
+                code="STORAGE_ERROR",
+                message="Failed to fetch media object from storage.",
+                status_code=502,
+            )
+        return res.content, res.headers.get("content-type", "application/octet-stream")
+
 
 class InMemoryStorageProvider:
     """Deterministic local/test object store implementing StorageProviderProtocol."""
@@ -386,6 +411,9 @@ class InMemoryStorageProvider:
 
     def delete_object(self, *, object_key: str) -> None:
         self.objects.pop(object_key, None)
+
+    def get_object_bytes(self, *, object_key: str) -> tuple[bytes, str] | None:
+        return self.objects.get(object_key)
 
 
 _SHARED_TEST_STORE = InMemoryStorageProvider()

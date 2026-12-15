@@ -26,10 +26,17 @@ from app.models import (
     DeliveryJob,
     DeliveryPartnerProfile,
     DeliveryPricingConfig,
+    Item,
     MembershipPlan,
+    Rental,
     RentalReview,
     User,
     UserMembership,
+)
+from app.modules.categories.service import (
+    admin_create_category,
+    admin_list_categories,
+    admin_update_category,
 )
 from app.modules.delivery.job_service import (
     admin_assign_or_offer_job,
@@ -54,7 +61,9 @@ from app.modules.evidence_disputes.review_service import (
     list_review_reports_for_admin,
     serialize_review,
 )
+from app.modules.listings.service import serialize_item
 from app.modules.memberships.service import serialize_plan
+from app.modules.rentals.rental_service import serialize_rental
 from app.schemas import (
     AdminAuditLogOut,
     AdminDeliveryMetricsOut,
@@ -63,6 +72,9 @@ from app.schemas import (
     AdminOverviewOut,
     AdminReviewModerationRequest,
     AdminUserOut,
+    CategoryCreateRequest,
+    CategoryOut,
+    CategoryUpdateRequest,
     DeliveryComplaintOut,
     DeliveryComplaintUpdateRequest,
     DeliveryJobAssignRequest,
@@ -76,9 +88,11 @@ from app.schemas import (
     EvidenceCleanupOut,
     EvidenceRequirementConfigOut,
     EvidenceRequirementConfigUpdateRequest,
+    ItemOut,
     MembershipPlanCreateRequest,
     MembershipPlanOut,
     MembershipPlanUpdateRequest,
+    RentalOut,
     RentalReviewOut,
     ReviewReportOut,
 )
@@ -138,8 +152,7 @@ def get_admin_overview(
     pending_partners = (
         db.scalar(
             select(func.count(DeliveryPartnerProfile.id)).where(
-                DeliveryPartnerProfile.approval_status
-                == DeliveryApprovalStatus.PENDING.value
+                DeliveryPartnerProfile.approval_status == DeliveryApprovalStatus.PENDING.value
             )
         )
         or 0
@@ -384,24 +397,16 @@ def get_admin_delivery_metrics(
 
     return AdminDeliveryMetricsOut(
         pending_partners=sum(
-            1
-            for p in partner_rows
-            if p.approval_status == DeliveryApprovalStatus.PENDING.value
+            1 for p in partner_rows if p.approval_status == DeliveryApprovalStatus.PENDING.value
         ),
         approved_partners=sum(
-            1
-            for p in partner_rows
-            if p.approval_status == DeliveryApprovalStatus.APPROVED.value
+            1 for p in partner_rows if p.approval_status == DeliveryApprovalStatus.APPROVED.value
         ),
         rejected_partners=sum(
-            1
-            for p in partner_rows
-            if p.approval_status == DeliveryApprovalStatus.REJECTED.value
+            1 for p in partner_rows if p.approval_status == DeliveryApprovalStatus.REJECTED.value
         ),
         suspended_partners=sum(
-            1
-            for p in partner_rows
-            if p.approval_status == DeliveryApprovalStatus.SUSPENDED.value
+            1 for p in partner_rows if p.approval_status == DeliveryApprovalStatus.SUSPENDED.value
         ),
         total_jobs=len(jobs),
         pending_assignment_jobs=sum(
@@ -425,13 +430,9 @@ def get_admin_delivery_metrics(
             )
         ),
         completed_jobs=len(completed_jobs),
-        failed_jobs=sum(
-            1 for j in jobs if j.status == DeliveryLegStatus.FAILED.value
-        ),
+        failed_jobs=sum(1 for j in jobs if j.status == DeliveryLegStatus.FAILED.value),
         open_complaints=open_complaints,
-        recorded_completed_fees_paise=sum(
-            j.delivery_fee_paise for j in completed_jobs
-        ),
+        recorded_completed_fees_paise=sum(j.delivery_fee_paise for j in completed_jobs),
     )
 
 
@@ -447,9 +448,7 @@ def list_admin_delivery_jobs(
         .execution_options(populate_existing=True)
         .options(
             selectinload(DeliveryJob.assigned_partner).selectinload(User.profile),
-            selectinload(DeliveryJob.assigned_partner).selectinload(
-                User.delivery_partner_profile
-            ),
+            selectinload(DeliveryJob.assigned_partner).selectinload(User.delivery_partner_profile),
             selectinload(DeliveryJob.events),
         )
         .order_by(DeliveryJob.created_at.desc())
@@ -546,11 +545,7 @@ def create_admin_delivery_pricing(
 ) -> DeliveryPricingConfigOut:
     """Create a configurable delivery pricing rule."""
     if (
-        db.scalar(
-            select(DeliveryPricingConfig).where(
-                DeliveryPricingConfig.code == payload.code
-            )
-        )
+        db.scalar(select(DeliveryPricingConfig).where(DeliveryPricingConfig.code == payload.code))
         is not None
     ):
         raise AnytimeError(
@@ -598,9 +593,7 @@ def update_admin_delivery_pricing(
     db: Annotated[Session, Depends(get_db)],
 ) -> DeliveryPricingConfigOut:
     """Update configurable delivery pricing rule."""
-    cfg = db.scalar(
-        select(DeliveryPricingConfig).where(DeliveryPricingConfig.id == config_id)
-    )
+    cfg = db.scalar(select(DeliveryPricingConfig).where(DeliveryPricingConfig.id == config_id))
     if cfg is None:
         raise AnytimeError(
             code="PRICING_NOT_FOUND",
@@ -643,9 +636,7 @@ def list_admin_delivery_complaints(
 ) -> list[DeliveryComplaintOut]:
     """Review delivery complaints filed by owners or renters."""
     complaints = list(
-        db.scalars(
-            select(DeliveryComplaint).order_by(DeliveryComplaint.created_at.desc())
-        ).all()
+        db.scalars(select(DeliveryComplaint).order_by(DeliveryComplaint.created_at.desc())).all()
     )
     return [
         DeliveryComplaintOut(
@@ -675,9 +666,7 @@ def update_admin_delivery_complaint(
     db: Annotated[Session, Depends(get_db)],
 ) -> DeliveryComplaintOut:
     """Update complaint status and resolution notes."""
-    complaint = db.scalar(
-        select(DeliveryComplaint).where(DeliveryComplaint.id == complaint_id)
-    )
+    complaint = db.scalar(select(DeliveryComplaint).where(DeliveryComplaint.id == complaint_id))
     if complaint is None:
         raise AnytimeError(
             code="COMPLAINT_NOT_FOUND",
@@ -724,9 +713,7 @@ def list_admin_audit_logs(
 ) -> list[AdminAuditLogOut]:
     """List recent administrative audit trail records."""
     logs = list(
-        db.scalars(
-            select(AdminAuditLog).order_by(AdminAuditLog.created_at.desc()).limit(100)
-        ).all()
+        db.scalars(select(AdminAuditLog).order_by(AdminAuditLog.created_at.desc()).limit(100)).all()
     )
     return [
         AdminAuditLogOut(
@@ -863,10 +850,7 @@ def list_admin_review_reports(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[ReviewReportOut]:
     """View reported inappropriate reviews queue."""
-    return [
-        ReviewReportOut.model_validate(r)
-        for r in list_review_reports_for_admin(db)
-    ]
+    return [ReviewReportOut.model_validate(r) for r in list_review_reports_for_admin(db)]
 
 
 @router.patch("/reviews/{review_id}/moderate", response_model=RentalReviewOut)
@@ -896,9 +880,7 @@ def list_admin_disputes(
     """Filter and monitor all rental disputes with internal admin notes."""
     return [
         AdminDisputeOut.model_validate(d)
-        for d in list_disputes_for_admin(
-            db, status_filter=status_filter, category_filter=category
-        )
+        for d in list_disputes_for_admin(db, status_filter=status_filter, category_filter=category)
     ]
 
 
@@ -910,9 +892,7 @@ def get_admin_dispute(
 ) -> AdminDisputeOut:
     """Inspect full dispute record, evidence, and internal admin notes."""
     return AdminDisputeOut.model_validate(
-        get_dispute_detail(
-            db, dispute_id=dispute_id, viewer_id=auth_ctx.user.id, is_admin=True
-        )
+        get_dispute_detail(db, dispute_id=dispute_id, viewer_id=auth_ctx.user.id, is_admin=True)
     )
 
 
@@ -951,3 +931,141 @@ def post_admin_dispute_message(
             payload=payload,
         )
     )
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def list_admin_categories_route(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[CategoryOut]:
+    """List all categories and subcategories (including inactive) for Admin management."""
+    return admin_list_categories(db)
+
+
+@router.post(
+    "/categories",
+    response_model=CategoryOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_admin_category_route(
+    payload: CategoryCreateRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> CategoryOut:
+    """Create a main category or subcategory with icons, image, and attribute schema."""
+    created = admin_create_category(db, payload=payload)
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="CATEGORY_CREATED",
+        entity_type="category",
+        entity_id=created.id,
+        metadata={
+            "slug": created.slug,
+            "parent_id": str(created.parent_id) if created.parent_id else None,
+        },
+    )
+    db.commit()
+    return created
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+def update_admin_category_route(
+    category_id: UUID,
+    payload: CategoryUpdateRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> CategoryOut:
+    """Update category metadata, attributes, or active state."""
+    updated = admin_update_category(db, category_id=category_id, payload=payload)
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="CATEGORY_UPDATED",
+        entity_type="category",
+        entity_id=updated.id,
+        metadata={"slug": updated.slug, "is_active": updated.is_active},
+    )
+    db.commit()
+    return updated
+
+
+@router.get("/items", response_model=list[ItemOut])
+def list_admin_items_route(
+    db: Annotated[Session, Depends(get_db)],
+    is_active: Annotated[bool | None, Query()] = None,
+) -> list[ItemOut]:
+    """List all active and paused catalog listings for Admin moderation."""
+    stmt = (
+        select(Item)
+        .options(
+            selectinload(Item.owner).selectinload(User.profile),
+            selectinload(Item.media_items),
+            selectinload(Item.availability_blocks),
+            selectinload(Item.category_rel),
+            selectinload(Item.subcategory_rel),
+        )
+        .order_by(Item.created_at.desc())
+    )
+    if is_active is not None:
+        stmt = stmt.where(Item.is_active.is_(is_active))
+    rows = list(db.scalars(stmt).all())
+    return [serialize_item(item, include_exact_location=True) for item in rows]
+
+
+@router.patch("/items/{item_id}/moderation", response_model=ItemOut)
+def moderate_admin_item_route(
+    item_id: UUID,
+    is_active: Annotated[bool, Query()],
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ItemOut:
+    """Pause or restore a marketplace listing during Admin moderation."""
+    item = db.scalar(
+        select(Item)
+        .options(
+            selectinload(Item.owner).selectinload(User.profile),
+            selectinload(Item.media_items),
+            selectinload(Item.availability_blocks),
+            selectinload(Item.category_rel),
+            selectinload(Item.subcategory_rel),
+        )
+        .where(Item.id == item_id)
+    )
+    if item is None:
+        raise AnytimeError(
+            code="ITEM_NOT_FOUND",
+            message="Listing was not found.",
+            status_code=404,
+        )
+    item.is_active = is_active
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="ITEM_MODERATION_UPDATED",
+        entity_type="item",
+        entity_id=item.id,
+        metadata={"is_active": is_active},
+    )
+    db.commit()
+    db.refresh(item)
+    return serialize_item(item, include_exact_location=True)
+
+
+@router.get("/rentals", response_model=list[RentalOut])
+def list_admin_rentals_route(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[RentalOut]:
+    """Monitor all platform rental agreements and fulfillment progress."""
+    rows = list(
+        db.scalars(
+            select(Rental)
+            .options(
+                selectinload(Rental.owner).selectinload(User.profile),
+                selectinload(Rental.renter).selectinload(User.profile),
+                selectinload(Rental.rental_pass),
+                selectinload(Rental.events),
+            )
+            .order_by(Rental.created_at.desc())
+        ).all()
+    )
+    return [serialize_rental(r) for r in rows]

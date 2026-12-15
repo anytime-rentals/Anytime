@@ -140,7 +140,7 @@ export function LiveDeliveryTrackingCard({
 
   if (!tracking && !error) {
     return (
-      <p className="mt-2 text-xs text-[#5C6873]">
+      <p className="mt-2 text-xs text-[#737373]">
         Loading live delivery tracking map...
       </p>
     );
@@ -185,7 +185,7 @@ export function LiveDeliveryTrackingCard({
       title: "Pickup Point",
       subtitle: originPoint.label ?? undefined,
       badge: "ORIGIN",
-      color: "#172B40",
+      color: "#242424",
     });
   }
   if (destPoint) {
@@ -196,7 +196,7 @@ export function LiveDeliveryTrackingCard({
       title: "Destination",
       subtitle: destPoint.label ?? undefined,
       badge: "DESTINATION",
-      color: "#D99A36",
+      color: "#D99B00",
     });
   }
   if (partnerLoc) {
@@ -213,14 +213,14 @@ export function LiveDeliveryTrackingCard({
           : ""
       }`,
       badge: isStale ? "STALE" : "LIVE GPS",
-      color: isStale ? "#5C6873" : "#1E7E4E",
+      color: isStale ? "#737373" : "#166534",
     });
   }
 
   return (
-    <div className="mt-3 space-y-3 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 shadow-xs">
+    <div className="mt-3 space-y-3 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#172B40]">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#242424]">
           Live Delivery Tracking ({job.leg_type})
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -268,7 +268,7 @@ export function LiveDeliveryTrackingCard({
         heightClassName="h-[260px] sm:h-[320px]"
       />
 
-      <div className="grid gap-2 text-xs text-[#34495E] sm:grid-cols-2">
+      <div className="grid gap-2 text-xs text-[#242424] sm:grid-cols-2">
         <p>
           <strong>Route Distance:</strong>{" "}
           {tracking?.route_estimate?.distance_label ??

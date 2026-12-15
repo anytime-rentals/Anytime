@@ -232,7 +232,7 @@ export function PartnerLiveGpsCard({
       title: "Pickup Point",
       subtitle: job.origin_address ?? job.origin_neighborhood ?? job.city,
       badge: "PICKUP",
-      color: "#172B40",
+      color: "#242424",
     });
   }
   if (job.destination_latitude != null && job.destination_longitude != null) {
@@ -244,7 +244,7 @@ export function PartnerLiveGpsCard({
       subtitle:
         job.destination_address ?? job.destination_neighborhood ?? job.city,
       badge: "DROPOFF",
-      color: "#D99A36",
+      color: "#D99B00",
     });
   }
 
@@ -260,9 +260,9 @@ export function PartnerLiveGpsCard({
       : null;
 
   return (
-    <div className="mt-4 space-y-3 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 shadow-xs">
+    <div className="mt-4 space-y-3 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#172B40]">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#242424]">
           Assigned Route & Live Partner GPS
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -301,7 +301,7 @@ export function PartnerLiveGpsCard({
         heightClassName="h-[240px] sm:h-[300px]"
       />
 
-      <p className="text-xs text-[#34495E]">
+      <p className="text-xs text-[#242424]">
         {job.estimated_distance_km != null
           ? `Approx. ${job.estimated_distance_km} km straight-line (Haversine; road ETA not claimed).`
           : "Approximate straight-line view."}

@@ -1,6 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.core.enums import UserRole
+from app.core.security import hash_password
+from app.models import User, UserProfile, UserRoleAssignment
 
 
 def _register_user(client: TestClient, email: str, full_name: str) -> dict:
@@ -266,3 +272,150 @@ def test_nearby_geo_discovery_and_availability_filtering(client: TestClient) -> 
         },
     )
     assert restored.json()["total"] == 2
+
+
+def _create_admin_token(client: TestClient, db_session: Session) -> str:
+    admin = User(
+        email="cat.admin@example.com",
+        password_hash=hash_password("AdminPass123!"),
+        active_role=UserRole.ADMIN.value,
+        is_verified=True,
+        is_active=True,
+    )
+    db_session.add(admin)
+    db_session.flush()
+    db_session.add(UserProfile(user_id=admin.id, full_name="Catalog Admin"))
+    db_session.add(
+        UserRoleAssignment(
+            user_id=admin.id,
+            role=UserRole.ADMIN.value,
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "cat.admin@example.com", "password": "AdminPass123!"},
+    )
+    assert login_res.status_code == 200
+    return login_res.json()["tokens"]["access_token"]
+
+
+def test_hierarchical_categories_attributes_photo_upload_and_admin_ops(
+    client: TestClient,
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    test_settings.storage_backend_mode = "memory"
+    cats_res = client.get("/api/v1/categories")
+    assert cats_res.status_code == 200
+    categories = cats_res.json()
+    assert len(categories) == 19
+    cam_cat = next(c for c in categories if c["slug"] == "cameras-drones")
+    sub_mirrorless = next(
+        s for s in cam_cat["subcategories"] if s["slug"] == "mirrorless-cameras"
+    )
+    assert len(cam_cat["attribute_schema"]) >= 2
+
+    owner = _register_user(client, "cat.owner@example.com", "Category Owner")
+    owner_token = owner["tokens"]["access_token"]
+
+    # Non-admin cannot create or modify categories.
+    forbidden = client.post(
+        "/api/v1/admin/categories",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"slug": "hacked", "name": "Hacked"},
+    )
+    assert forbidden.status_code == 403
+
+    # Upload real PNG listing photo via MinIO/storage service and serve it back.
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+    upload_res = client.post(
+        "/api/v1/items/media/upload",
+        headers={
+            "Authorization": f"Bearer {owner_token}",
+            "Content-Type": "image/png",
+        },
+        content=png_bytes,
+    )
+    assert upload_res.status_code == 201
+    uploaded = upload_res.json()
+    assert uploaded["object_key"].startswith("items/catalog/")
+
+    served = client.get(uploaded["media_url"])
+    assert served.status_code == 200
+    assert served.content == png_bytes
+
+    # Guard prevents reading private rental evidence keys via catalog endpoint.
+    blocked_evidence = client.get(
+        "/api/v1/items/media-content/rentals/secret-rental/evidence.jpg"
+    )
+    assert blocked_evidence.status_code == 403
+
+    # Owner publishes item linked to hierarchical category + subcategory + attributes.
+    create_payload = _sample_item_payload(title="Fujifilm X-T5 Mirrorless Body")
+    create_payload["category_id"] = cam_cat["id"]
+    create_payload["subcategory_id"] = sub_mirrorless["id"]
+    create_payload["attributes"] = {"brand": "Fujifilm", "mount": "X-Mount"}
+    create_payload["media"] = [
+        {
+            "media_url": uploaded["media_url"],
+            "object_key": uploaded["object_key"],
+            "media_type": "IMAGE",
+            "sort_order": 0,
+        }
+    ]
+    item_res = client.post(
+        "/api/v1/items",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json=create_payload,
+    )
+    assert item_res.status_code == 201
+    created = item_res.json()
+    assert created["category"] == "Cameras & Drones"
+    assert created["subcategory_id"] == sub_mirrorless["id"]
+    assert created["subcategory_name"] == "Mirrorless Cameras"
+    assert created["attributes"]["brand"] == "Fujifilm"
+
+    # Filtering by subcategory_id returns the matching item cleanly.
+    filtered = client.get(
+        "/api/v1/items",
+        params={"category_id": cam_cat["id"], "subcategory_id": sub_mirrorless["id"]},
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 1
+
+    # Admin can manage categories, moderate listings, and inspect rentals.
+    admin_token = _create_admin_token(client, db_session)
+    new_cat_res = client.post(
+        "/api/v1/admin/categories",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "parent_id": cam_cat["id"],
+            "slug": "cinema-lenses",
+            "name": "Cinema Lenses",
+            "icon_name": "aperture",
+        },
+    )
+    assert new_cat_res.status_code == 201
+
+    admin_items = client.get(
+        "/api/v1/admin/items",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_items.status_code == 200
+    assert any(i["id"] == created["id"] for i in admin_items.json())
+
+    pause_res = client.patch(
+        f"/api/v1/admin/items/{created['id']}/moderation",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        params={"is_active": False},
+    )
+    assert pause_res.status_code == 200
+    assert pause_res.json()["is_active"] is False
+
+    admin_rentals = client.get(
+        "/api/v1/admin/rentals",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_rentals.status_code == 200

@@ -1,9 +1,10 @@
 import hashlib
 import math
 from datetime import datetime
-from uuid import UUID
+from typing import Literal
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import ensure_utc
@@ -13,7 +14,7 @@ from app.core.enums import (
     MembershipRoleScope,
 )
 from app.core.exceptions import AnytimeError
-from app.models import Item, ItemAvailabilityBlock, ItemMedia, User
+from app.models import Category, Item, ItemAvailabilityBlock, ItemMedia, User
 from app.modules.memberships.service import get_user_memberships_and_entitlements
 from app.schemas import (
     AvailabilityBlockCreateRequest,
@@ -22,10 +23,12 @@ from app.schemas import (
     ItemDiscoveryResponse,
     ItemMediaCreateRequest,
     ItemMediaOut,
+    ItemMediaUploadOut,
     ItemOut,
     ItemOwnerOut,
     ItemUpdateRequest,
 )
+from app.services.storage import StorageProviderProtocol
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -35,10 +38,7 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     phi2 = math.radians(lat2)
     d_phi = math.radians(lat2 - lat1)
     d_lambda = math.radians(lng2 - lng1)
-    a = (
-        math.sin(d_phi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
-    )
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
     return 2 * earth_radius_km * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
@@ -75,9 +75,7 @@ def approximate_coordinates(
     radius_deg = 0.003 + (int.from_bytes(digest[4:8], "big") / 0xFFFFFFFF) * 0.0015
     approx_lat = max(-89.9, min(89.9, latitude + math.sin(angle) * radius_deg))
     cos_lat = max(0.2, math.cos(math.radians(latitude)))
-    approx_lng = max(
-        -179.9, min(179.9, longitude + (math.cos(angle) * radius_deg) / cos_lat)
-    )
+    approx_lng = max(-179.9, min(179.9, longitude + (math.cos(angle) * radius_deg) / cos_lat))
     return round(approx_lat, 5), round(approx_lng, 5)
 
 
@@ -107,6 +105,10 @@ def serialize_item(
         title=item.title,
         description=item.description,
         category=item.category,
+        category_id=item.category_id,
+        subcategory_id=item.subcategory_id,
+        subcategory_name=(item.subcategory_rel.name if item.subcategory_rel else None),
+        attributes=dict(item.attributes_json or {}),
         condition_summary=item.condition_summary,
         currency=item.currency,
         hourly_rate_paise=item.hourly_rate_paise,
@@ -139,6 +141,8 @@ def _load_item_or_404(db: Session, item_id: UUID) -> Item:
             selectinload(Item.owner).selectinload(User.profile),
             selectinload(Item.media_items),
             selectinload(Item.availability_blocks),
+            selectinload(Item.category_rel),
+            selectinload(Item.subcategory_rel),
         )
         .where(Item.id == item_id)
     )
@@ -164,9 +168,7 @@ def _enforce_owner_listing_limit(db: Session, owner_id: UUID) -> None:
     memberships = get_user_memberships_and_entitlements(db, owner_id)
     owner_entitlements = memberships.entitlements_by_scope.get(MembershipRoleScope.OWNER)
     raw_limit = (
-        owner_entitlements.entitlements.get("max_active_listings")
-        if owner_entitlements
-        else None
+        owner_entitlements.entitlements.get("max_active_listings") if owner_entitlements else None
     )
     if isinstance(raw_limit, int):
         active_count = len(
@@ -185,15 +187,75 @@ def _enforce_owner_listing_limit(db: Session, owner_id: UUID) -> None:
             )
 
 
+def _resolve_category_links(
+    db: Session,
+    *,
+    category_id: UUID | None,
+    subcategory_id: UUID | None,
+    fallback_category_name: str | None,
+) -> tuple[UUID | None, UUID | None, str]:
+    resolved_cat: Category | None = None
+    resolved_sub: Category | None = None
+
+    if category_id is not None:
+        resolved_cat = db.get(Category, category_id)
+        if resolved_cat is None or not resolved_cat.is_active:
+            raise AnytimeError(
+                code="CATEGORY_NOT_FOUND",
+                message="Selected category was not found or is inactive.",
+                status_code=404,
+            )
+        if resolved_cat.parent_id is not None:
+            resolved_sub = resolved_cat
+            resolved_cat = db.get(Category, resolved_cat.parent_id)
+
+    if subcategory_id is not None:
+        resolved_sub = db.get(Category, subcategory_id)
+        if resolved_sub is None or not resolved_sub.is_active:
+            raise AnytimeError(
+                code="SUBCATEGORY_NOT_FOUND",
+                message="Selected subcategory was not found or is inactive.",
+                status_code=404,
+            )
+        if resolved_cat is not None and resolved_sub.parent_id != resolved_cat.id:
+            raise AnytimeError(
+                code="SUBCATEGORY_MISMATCH",
+                message="Subcategory does not belong to the selected category.",
+                status_code=422,
+            )
+        if resolved_cat is None and resolved_sub.parent_id is not None:
+            resolved_cat = db.get(Category, resolved_sub.parent_id)
+
+    category_label = (
+        resolved_cat.name
+        if resolved_cat is not None
+        else (fallback_category_name or "Other Items").strip()
+    )
+    return (
+        resolved_cat.id if resolved_cat is not None else None,
+        resolved_sub.id if resolved_sub is not None else None,
+        category_label,
+    )
+
+
 def create_item(db: Session, *, owner_id: UUID, payload: ItemCreateRequest) -> ItemOut:
     """Create a rental-only item listing respecting Owner membership entitlements."""
     _enforce_owner_listing_limit(db, owner_id)
+    cat_id, sub_id, category_label = _resolve_category_links(
+        db,
+        category_id=payload.category_id,
+        subcategory_id=payload.subcategory_id,
+        fallback_category_name=payload.category,
+    )
 
     item = Item(
         owner_id=owner_id,
         title=payload.title.strip(),
         description=payload.description.strip(),
-        category=payload.category.strip(),
+        category=category_label,
+        category_id=cat_id,
+        subcategory_id=sub_id,
+        attributes_json=dict(payload.attributes or {}),
         condition_summary=payload.condition_summary.strip(),
         currency=payload.currency.upper(),
         hourly_rate_paise=payload.hourly_rate_paise,
@@ -238,6 +300,8 @@ def list_owner_items(db: Session, *, owner_id: UUID) -> list[ItemOut]:
                 selectinload(Item.owner).selectinload(User.profile),
                 selectinload(Item.media_items),
                 selectinload(Item.availability_blocks),
+                selectinload(Item.category_rel),
+                selectinload(Item.subcategory_rel),
             )
             .where(Item.owner_id == owner_id)
             .order_by(Item.created_at.desc())
@@ -265,6 +329,20 @@ def update_item(
     if payload.is_active is True and not item.is_active:
         _enforce_owner_listing_limit(db, owner_id)
 
+    if payload.category_id is not None or payload.subcategory_id is not None:
+        cat_id, sub_id, category_label = _resolve_category_links(
+            db,
+            category_id=payload.category_id or item.category_id,
+            subcategory_id=payload.subcategory_id,
+            fallback_category_name=payload.category or item.category,
+        )
+        item.category_id = cat_id
+        item.subcategory_id = sub_id
+        item.category = category_label
+
+    if payload.attributes is not None:
+        item.attributes_json = dict(payload.attributes)
+
     for field in (
         "title",
         "description",
@@ -285,6 +363,8 @@ def update_item(
     ):
         value = getattr(payload, field)
         if value is not None:
+            if field == "category" and payload.category_id is not None:
+                continue
             setattr(item, field, value.strip() if isinstance(value, str) else value)
 
     # Permanent product invariant: self-pickup & self-return always stay True.
@@ -357,10 +437,7 @@ def add_availability_block(
     req_start = ensure_utc(payload.starts_at)
     req_end = ensure_utc(payload.ends_at)
     for existing in item.availability_blocks:
-        if (
-            ensure_utc(existing.starts_at) < req_end
-            and ensure_utc(existing.ends_at) > req_start
-        ):
+        if ensure_utc(existing.starts_at) < req_end and ensure_utc(existing.ends_at) > req_start:
             raise AnytimeError(
                 code="AVAILABILITY_CONFLICT",
                 message="Requested block overlaps with an existing unavailable window.",
@@ -413,12 +490,77 @@ def delete_availability_block(
     db.commit()
 
 
+def _validate_image_magic_bytes(content: bytes, content_type: str) -> str:
+    lower = content_type.split(";")[0].strip().lower()
+    if lower in ("image/jpeg", "image/jpg"):
+        if not content.startswith(b"\xff\xd8\xff"):
+            raise AnytimeError(
+                code="INVALID_IMAGE",
+                message="Uploaded file header does not match JPEG format.",
+                status_code=422,
+            )
+        return ".jpg", "image/jpeg"
+    if lower == "image/png":
+        if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise AnytimeError(
+                code="INVALID_IMAGE",
+                message="Uploaded file header does not match PNG format.",
+                status_code=422,
+            )
+        return ".png", "image/png"
+    if lower == "image/webp":
+        if not (len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP"):
+            raise AnytimeError(
+                code="INVALID_IMAGE",
+                message="Uploaded file header does not match WebP format.",
+                status_code=422,
+            )
+        return ".webp", "image/webp"
+    raise AnytimeError(
+        code="UNSUPPORTED_MEDIA_TYPE",
+        message="Only JPEG, PNG, and WebP images are allowed for catalog listings.",
+        status_code=415,
+    )
+
+
+def upload_listing_photo(
+    *,
+    owner_id: UUID,
+    content: bytes,
+    content_type: str,
+    storage: StorageProviderProtocol,
+    api_v1_prefix: str = "/api/v1",
+) -> ItemMediaUploadOut:
+    """Validate and upload an owner listing photo to private S3/MinIO storage."""
+    if not content or len(content) > 8 * 1024 * 1024:
+        raise AnytimeError(
+            code="INVALID_FILE_SIZE",
+            message="Listing photos must be between 1 byte and 8 MB.",
+            status_code=422,
+        )
+    ext, normalized_mime = _validate_image_magic_bytes(content, content_type)
+    object_key = f"items/catalog/{owner_id}/{uuid4()}{ext}"
+    storage.ensure_private_bucket()
+    storage.put_object_bytes(
+        object_key=object_key,
+        content=content,
+        content_type=normalized_mime,
+    )
+    return ItemMediaUploadOut(
+        object_key=object_key,
+        media_url=f"{api_v1_prefix}/items/media-content/{object_key}",
+        media_type=ItemMediaType.IMAGE,
+    )
+
+
 def discover_items(
     db: Session,
     *,
     q: str | None = None,
     city: str | None = None,
     category: str | None = None,
+    category_id: UUID | None = None,
+    subcategory_id: UUID | None = None,
     min_daily_rate_paise: int | None = None,
     max_daily_rate_paise: int | None = None,
     delivery_pickup_only: bool = False,
@@ -428,6 +570,7 @@ def discover_items(
     radius_km: float | None = None,
     start_at: datetime | None = None,
     end_at: datetime | None = None,
+    sort: Literal["newest", "price_asc", "price_desc", "distance"] = "newest",
     limit: int = 20,
     offset: int = 0,
 ) -> ItemDiscoveryResponse:
@@ -457,14 +600,20 @@ def discover_items(
             selectinload(Item.owner).selectinload(User.profile),
             selectinload(Item.media_items),
             selectinload(Item.availability_blocks),
+            selectinload(Item.category_rel),
+            selectinload(Item.subcategory_rel),
         )
         .where(Item.is_active.is_(True))
     )
 
     if city:
         stmt = stmt.where(Item.city.ilike(f"%{city.strip()}%"))
+    if category_id is not None:
+        stmt = stmt.where(or_(Item.category_id == category_id, Item.subcategory_id == category_id))
+    if subcategory_id is not None:
+        stmt = stmt.where(Item.subcategory_id == subcategory_id)
     if category:
-        stmt = stmt.where(Item.category.ilike(category.strip()))
+        stmt = stmt.where(Item.category.ilike(f"%{category.strip()}%"))
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(Item.title.ilike(pattern) | Item.description.ilike(pattern))
@@ -477,7 +626,13 @@ def discover_items(
     if delivery_return_only:
         stmt = stmt.where(Item.allows_delivery_return.is_(True))
 
-    stmt = stmt.order_by(Item.created_at.desc())
+    if sort == "price_asc":
+        stmt = stmt.order_by(Item.daily_rate_paise.asc(), Item.created_at.desc())
+    elif sort == "price_desc":
+        stmt = stmt.order_by(Item.daily_rate_paise.desc(), Item.created_at.desc())
+    else:
+        stmt = stmt.order_by(Item.created_at.desc())
+
     candidates = list(db.scalars(stmt).all())
 
     results: list[tuple[Item, float | None]] = []
@@ -487,8 +642,7 @@ def discover_items(
     for item in candidates:
         if req_start is not None and req_end is not None:
             has_conflict = any(
-                ensure_utc(block.starts_at) < req_end
-                and ensure_utc(block.ends_at) > req_start
+                ensure_utc(block.starts_at) < req_end and ensure_utc(block.ends_at) > req_start
                 for block in item.availability_blocks
             )
             if has_conflict:
@@ -502,7 +656,7 @@ def discover_items(
 
         results.append((item, distance))
 
-    if lat is not None and lng is not None:
+    if sort == "distance" or (sort == "newest" and lat is not None and lng is not None):
         results.sort(key=lambda pair: pair[1] if pair[1] is not None else float("inf"))
 
     total = len(results)

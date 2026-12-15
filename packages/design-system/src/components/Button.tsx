@@ -18,22 +18,22 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-[#172B40] text-white hover:bg-[#1e3854] active:bg-[#132334] border border-transparent shadow-xs",
+    "bg-[#F5C542] text-[#242424] font-semibold hover:bg-[#E9AD16] active:bg-[#D99B00] border border-[#E9AD16]/60 shadow-xs",
   secondary:
-    "bg-[#34495E] text-white hover:bg-[#3f5870] active:bg-[#2c3e50] border border-transparent shadow-xs",
+    "bg-[#242424] text-white font-medium hover:bg-[#383838] active:bg-[#171717] border border-transparent shadow-xs",
   accent:
-    "bg-[#D99A36] text-[#172B40] font-semibold hover:bg-[#c88b2a] active:bg-[#b57d22] border border-transparent shadow-xs",
+    "bg-[#FFF1BD] text-[#242424] font-semibold hover:bg-[#F5C542] border border-[#E9AD16]/60 shadow-xs",
   outline:
-    "bg-white text-[#172B40] border border-[#DCE1E5] hover:border-[#C6CDD4] hover:bg-[#F8FAFB] active:bg-[#F2F4F5] shadow-xs",
+    "bg-white text-[#242424] font-medium border border-[#EAEAEA] hover:border-[#D99B00]/60 hover:bg-[#FFF9E8] active:bg-[#FFF1BD]/50 shadow-xs",
   ghost:
-    "bg-transparent text-[#34495E] border border-transparent hover:bg-[#F2F4F5] hover:text-[#172B40]",
+    "bg-transparent text-[#737373] font-medium border border-transparent hover:bg-[#FFF1BD]/60 hover:text-[#242424]",
   danger:
-    "bg-[#B9382C] text-white hover:bg-[#a12f25] active:bg-[#8d271e] border border-transparent shadow-xs",
+    "bg-[#B9382C] text-white font-medium hover:bg-[#a12f25] active:bg-[#8d271e] border border-transparent shadow-xs",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
   sm: "px-3 py-1.5 text-xs gap-1.5 rounded-lg",
-  md: "px-4 py-2 text-sm gap-2 rounded-lg",
+  md: "px-4 py-2 text-sm gap-2 rounded-xl",
   lg: "px-5 py-2.5 text-sm gap-2 rounded-xl",
 };
 
@@ -48,7 +48,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center font-medium transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-[#D99A36]/70 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-[#D99B00]/60 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {children}

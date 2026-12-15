@@ -1,6 +1,7 @@
 export { anytimeTokens, type AnytimeTokens } from "./tokens";
 export { anytimeTailwindPreset } from "./tailwind-preset";
 export { Alert, type AlertProps, type AlertTone } from "./components/Alert";
+export { AnytimeLogo, type AnytimeLogoProps } from "./components/AnytimeLogo";
 export {
   AnytimeMap,
   type AnytimeMapMarker,
@@ -44,6 +45,7 @@ export {
   type AuthContextValue,
   type AuthProviderProps,
 } from "./auth/AuthContext";
+export { AuthPanel, type AuthPanelProps } from "./auth/AuthPanel";
 export {
   ProtectedAuthShell,
   type ProtectedAuthShellProps,

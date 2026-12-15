@@ -1,30 +1,55 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Alert,
+  AnytimeLogo,
+  AuthPanel,
   Badge,
   Button,
   CalendarIcon,
   Card,
   CheckCircleIcon,
   Input,
+  MapPinIcon,
   MessageSquareIcon,
+  Modal,
   PackageIcon,
-  ProtectedAuthShell,
+  PlusIcon,
   SearchIcon,
   ShieldCheckIcon,
   StatCard,
   UserIcon,
   useAuth,
 } from "@anytime/design-system";
-import type { MembershipPlan, UserMembership } from "@anytime/shared-types";
+import type {
+  CategoryNode,
+  ItemSummary,
+  MembershipPlan,
+  UserMembership,
+} from "@anytime/shared-types";
 import { DiscoveryPanel } from "../components/DiscoveryPanel";
+import { LocationPickerModal } from "../components/LocationPickerModal";
+import { MarketplaceHome } from "../components/MarketplaceHome";
 import { NegotiationsPanel } from "../components/NegotiationsPanel";
 import { OwnerListingsPanel } from "../components/OwnerListingsPanel";
 import { RentalsPanel } from "../components/RentalsPanel";
+import {
+  loadPreferredLocation,
+  savePreferredLocation,
+  type PreferredLocation,
+} from "../lib/locationPreference";
 
 type WebTab =
+  | "HOME"
   | "DISCOVERY"
   | "MY_LISTINGS"
   | "NEGOTIATIONS"
@@ -34,31 +59,45 @@ type WebTab =
 
 export default function WebWorkspacePage() {
   return (
-    <ProtectedAuthShell
-      appName="Owner & Renter Marketplace"
-      roleLabel="Unified Account"
-      allowedRoles={["OWNER", "RENTER"]}
-      allowRegistration
-      registrationType="STANDARD"
-      allowRoleSwitch
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#FFF9E8] p-8 text-sm text-[#737373]">
+          Loading Anytime marketplace...
+        </div>
+      }
     >
-      <WebDashboard />
-    </ProtectedAuthShell>
+      <MarketplaceShell />
+    </Suspense>
   );
 }
 
-function WebDashboard() {
-  const { user, client, updateProfile } = useAuth();
-  const [tab, setTab] = useState<WebTab>(
-    user?.active_role === "OWNER" ? "MY_LISTINGS" : "DISCOVERY",
-  );
+function MarketplaceShell() {
+  const searchParams = useSearchParams();
+  const { user, client, updateProfile, switchRole, logout } = useAuth();
+
+  const [tab, setTab] = useState<WebTab>("HOME");
   const [focusedRentalId, setFocusedRentalId] = useState<string | null>(null);
-  const [fullName, setFullName] = useState(user?.profile.full_name ?? "");
-  const [city, setCity] = useState(user?.profile.city ?? "");
-  const [neighborhood, setNeighborhood] = useState(
-    user?.profile.neighborhood ?? "",
-  );
-  const [bio, setBio] = useState(user?.profile.bio ?? "");
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [headerQuery, setHeaderQuery] = useState("");
+
+  const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [popularItems, setPopularItems] = useState<ItemSummary[]>([]);
+  const [recentItems, setRecentItems] = useState<ItemSummary[]>([]);
+  const [homeLoading, setHomeLoading] = useState(true);
+
+  const [preferredLocation, setPreferredLocation] =
+    useState<PreferredLocation | null>(null);
+  const [locationReady, setLocationReady] = useState(false);
+
+  const [discoveryQuery, setDiscoveryQuery] = useState("");
+  const [discoveryCategoryId, setDiscoveryCategoryId] = useState("");
+  const [discoverySubcategoryId, setDiscoverySubcategoryId] = useState("");
+
+  const [fullName, setFullName] = useState("");
+  const [city, setCity] = useState("");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [bio, setBio] = useState("");
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -66,16 +105,126 @@ function WebDashboard() {
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipNotice, setMembershipNotice] = useState<string | null>(null);
   const [membershipError, setMembershipError] = useState<string | null>(null);
-  const [loadingMemberships, setLoadingMemberships] = useState(true);
+  const [loadingMemberships, setLoadingMemberships] = useState(false);
+
+  // Sync URL query param (?tab=NEGOTIATIONS, etc.)
+  useEffect(() => {
+    const paramTab = searchParams.get("tab")?.toUpperCase();
+    if (
+      paramTab === "HOME" ||
+      paramTab === "DISCOVERY" ||
+      paramTab === "MY_LISTINGS" ||
+      paramTab === "NEGOTIATIONS" ||
+      paramTab === "RENTALS" ||
+      paramTab === "PROFILE" ||
+      paramTab === "MEMBERSHIPS"
+    ) {
+      setTab(paramTab);
+    }
+  }, [searchParams]);
+
+  // Location-Based Default View initialization:
+  // 1) Use saved preferred location (manual prioritized over GPS)
+  // 2) Only read browser GPS automatically if permission is already granted
+  // 3) Never fabricate a city or demo coordinates if unavailable
+  useEffect(() => {
+    const saved = loadPreferredLocation();
+    if (saved) {
+      setPreferredLocation(saved);
+      setLocationReady(true);
+      return;
+    }
+
+    let cancelled = false;
+    async function checkGrantedGeolocation() {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.geolocation ||
+        !navigator.permissions?.query
+      ) {
+        if (!cancelled) setLocationReady(true);
+        return;
+      }
+      try {
+        const perm = await navigator.permissions.query({
+          name: "geolocation",
+        });
+        if (perm.state === "granted") {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              if (cancelled) return;
+              const gpsLoc: PreferredLocation = {
+                label: "Current GPS Location",
+                latitude: Number(pos.coords.latitude.toFixed(6)),
+                longitude: Number(pos.coords.longitude.toFixed(6)),
+                source: "gps",
+              };
+              setPreferredLocation(gpsLoc);
+              savePreferredLocation(gpsLoc);
+              setLocationReady(true);
+            },
+            () => {
+              if (!cancelled) setLocationReady(true);
+            },
+            { enableHighAccuracy: false, timeout: 6000 },
+          );
+          return;
+        }
+      } catch {
+        // Ignore Permissions API unsupported browsers gracefully.
+      }
+      if (!cancelled) setLocationReady(true);
+    }
+
+    void checkGrantedGeolocation();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load DB categories + homepage catalog shelves
+  const loadHomeData = useCallback(async () => {
+    if (!locationReady) return;
+    setHomeLoading(true);
+    try {
+      const [cats, popular, recent] = await Promise.all([
+        client.getCategories().catch(() => []),
+        client
+          .discoverItems({
+            lat: preferredLocation?.latitude,
+            lng: preferredLocation?.longitude,
+            radius_km: preferredLocation ? 25 : undefined,
+            sort: preferredLocation ? "distance" : "newest",
+            limit: 8,
+          })
+          .catch(() => ({ items: [], total: 0 })),
+        client
+          .discoverItems({ sort: "newest", limit: 12 })
+          .catch(() => ({ items: [], total: 0 })),
+      ]);
+      setCategories(cats);
+      setPopularItems(popular.items);
+      setRecentItems(recent.items);
+    } finally {
+      setHomeLoading(false);
+    }
+  }, [client, locationReady, preferredLocation]);
 
   useEffect(() => {
-    setFullName(user?.profile.full_name ?? "");
-    setCity(user?.profile.city ?? "");
-    setNeighborhood(user?.profile.neighborhood ?? "");
-    setBio(user?.profile.bio ?? "");
+    void loadHomeData();
+  }, [loadHomeData]);
+
+  // Sync profile fields when logged in
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.profile.full_name);
+    setCity(user.profile.city ?? "");
+    setNeighborhood(user.profile.neighborhood ?? "");
+    setBio(user.profile.bio ?? "");
   }, [user]);
 
   const loadMembershipData = useCallback(async () => {
+    if (!user) return;
     setLoadingMemberships(true);
     try {
       const [planList, myRes] = await Promise.all([
@@ -91,11 +240,53 @@ function WebDashboard() {
     } finally {
       setLoadingMemberships(false);
     }
-  }, [client]);
+  }, [client, user]);
 
   useEffect(() => {
-    void loadMembershipData();
-  }, [loadMembershipData]);
+    if (user && tab === "MEMBERSHIPS") {
+      void loadMembershipData();
+    }
+  }, [loadMembershipData, tab, user]);
+
+  function handleSelectPreferredLocation(next: PreferredLocation | null) {
+    setPreferredLocation(next);
+    savePreferredLocation(next);
+  }
+
+  function handleNavigateSearch(params: {
+    q?: string;
+    categoryId?: string;
+    subcategoryId?: string;
+  }) {
+    setDiscoveryQuery(params.q ?? "");
+    setDiscoveryCategoryId(params.categoryId ?? "");
+    setDiscoverySubcategoryId(params.subcategoryId ?? "");
+    setTab("DISCOVERY");
+  }
+
+  function handleHeaderSearchSubmit(e: FormEvent) {
+    e.preventDefault();
+    handleNavigateSearch({ q: headerQuery.trim() || undefined });
+  }
+
+  async function handleListYourItem() {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (user.active_role !== "OWNER" && user.roles.includes("OWNER")) {
+      await switchRole("OWNER");
+    }
+    setTab("MY_LISTINGS");
+  }
+
+  function requireSignedIn(targetTab: WebTab) {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setTab(targetTab);
+  }
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
@@ -144,321 +335,470 @@ function WebDashboard() {
     }
   }
 
-  if (!user) return null;
-
-  const isOwnerActive = user.active_role === "OWNER";
-
-  const navItems: Array<{
-    key: WebTab;
-    label: string;
-    icon: ReactNode;
-  }> = [
-    {
-      key: "DISCOVERY",
-      label: "Explore Rentals",
-      icon: <SearchIcon size={15} />,
-    },
+  const isOwnerActive = user?.active_role === "OWNER";
+  const privateTabs: Array<{ key: WebTab; label: string; icon: ReactNode }> = [
     ...(isOwnerActive
       ? [
           {
             key: "MY_LISTINGS" as WebTab,
             label: "My Listings",
-            icon: <PackageIcon size={15} />,
+            icon: <PackageIcon size={14} />,
           },
         ]
       : []),
     {
       key: "NEGOTIATIONS",
       label: "Negotiations",
-      icon: <MessageSquareIcon size={15} />,
+      icon: <MessageSquareIcon size={14} />,
     },
     {
       key: "RENTALS",
-      label: "Rentals & Handovers",
-      icon: <CalendarIcon size={15} />,
+      label: "Rentals",
+      icon: <CalendarIcon size={14} />,
     },
     {
       key: "MEMBERSHIPS",
       label: "Plans",
-      icon: <ShieldCheckIcon size={15} />,
+      icon: <ShieldCheckIcon size={14} />,
     },
     {
       key: "PROFILE",
-      label: "Account",
-      icon: <UserIcon size={15} />,
+      label: "Profile",
+      icon: <UserIcon size={14} />,
     },
   ];
 
-  const activeOwnerPlan = memberships.find(
-    (m) => m.status === "ACTIVE" && m.plan.role_scope === "OWNER",
-  );
-  const activeRenterPlan = memberships.find(
-    (m) => m.status === "ACTIVE" && m.plan.role_scope === "RENTER",
-  );
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card sm:flex-row sm:items-center sm:justify-between">
-        <nav
-          aria-label="Workspace Navigation"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0"
-        >
-          {navItems.map((item) => {
-            const active = tab === item.key;
-            return (
+    <div id="top" className="min-h-screen bg-[#FFF9E8] text-[#242424]">
+      {/* Marketplace Top Header */}
+      <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setTab("HOME")}
+              className="text-left focus:outline-none"
+            >
+              <AnytimeLogo subtitle="Rent what you need." size="sm" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLocationModalOpen(true)}
+              className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-1.5 text-xs font-semibold text-[#242424] transition hover:border-[#D99B00]"
+            >
+              <MapPinIcon size={13} className="shrink-0 text-[#D99B00]" />
+              <span className="truncate">
+                {preferredLocation
+                  ? preferredLocation.city ?? preferredLocation.label
+                  : "Choose location"}
+              </span>
+            </button>
+          </div>
+
+          <form
+            onSubmit={handleHeaderSearchSubmit}
+            className="order-3 flex w-full items-center gap-2 md:order-2 md:max-w-sm lg:max-w-md"
+          >
+            <div className="relative flex-1">
+              <SearchIcon
+                size={15}
+                className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
+              />
+              <input
+                value={headerQuery}
+                onChange={(e) => setHeaderQuery(e.target.value)}
+                placeholder="Search items to rent..."
+                aria-label="Header Search"
+                className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424] placeholder:text-[#737373] focus:border-[#D99B00] focus:bg-white focus:outline-none"
+              />
+            </div>
+            <Button type="submit" variant="primary" size="sm">
+              Search
+            </Button>
+          </form>
+
+          <div className="order-2 flex flex-wrap items-center gap-2 md:order-3">
+            <Button
+              variant={tab === "DISCOVERY" ? "accent" : "ghost"}
+              size="sm"
+              onClick={() => setTab("DISCOVERY")}
+            >
+              Browse Categories
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleListYourItem()}
+            >
+              <PlusIcon size={14} /> List Your Item
+            </Button>
+
+            {user ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {user.roles.includes("OWNER") &&
+                  user.roles.includes("RENTER") && (
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      onClick={() =>
+                        void switchRole(
+                          user.active_role === "OWNER" ? "RENTER" : "OWNER",
+                        )
+                      }
+                    >
+                      {user.active_role} View
+                    </Button>
+                  )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void logout(false)}
+                >
+                  Sign Out
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setAuthModalOpen(true)}
+              >
+                Sign In / Join
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Workspace Secondary Bar when Signed In or Exploring */}
+        {user && (
+          <div className="border-t border-[#EAEAEA] bg-[#FFF9E8]/70">
+            <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6">
               <button
-                key={item.key}
                 type="button"
-                onClick={() => setTab(item.key)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-                  active
-                    ? "bg-[#172B40] text-white shadow-xs"
-                    : "text-[#34495E] hover:bg-[#F2F4F5] hover:text-[#172B40]"
+                onClick={() => setTab("HOME")}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  tab === "HOME"
+                    ? "bg-[#F5C542] text-[#242424]"
+                    : "text-[#737373] hover:text-[#242424]"
                 }`}
               >
-                {item.icon}
-                <span>{item.label}</span>
+                Home
               </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#F2F4F5] pt-2 text-xs sm:border-t-0 sm:pt-0">
-          <Badge tone={isOwnerActive ? "primary" : "accent"}>
-            Mode: {user.active_role}
-          </Badge>
-          {activeOwnerPlan && isOwnerActive && (
-            <Badge tone="success">{activeOwnerPlan.plan.name}</Badge>
-          )}
-          {activeRenterPlan && !isOwnerActive && (
-            <Badge tone="success">{activeRenterPlan.plan.name}</Badge>
-          )}
-        </div>
-      </div>
-
-      {tab === "DISCOVERY" && (
-        <DiscoveryPanel
-          onRequestCreated={() => {
-            setTab("NEGOTIATIONS");
-          }}
-        />
-      )}
-
-      {tab === "MY_LISTINGS" && isOwnerActive && <OwnerListingsPanel />}
-
-      {tab === "NEGOTIATIONS" && (
-        <NegotiationsPanel
-          onRentalConfirmed={(rentalId) => {
-            setFocusedRentalId(rentalId);
-            setTab("RENTALS");
-          }}
-        />
-      )}
-
-      {tab === "RENTALS" && <RentalsPanel initialRentalId={focusedRentalId} />}
-
-      {tab === "PROFILE" && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <Card
-              title="Unified Account Profile"
-              subtitle="One identity seamlessly backs both your Owner and Renter roles"
-            >
-              {profileNotice && (
-                <Alert tone="success" className="mb-4">
-                  {profileNotice}
-                </Alert>
-              )}
-              {profileError && (
-                <Alert tone="error" className="mb-4">
-                  {profileError}
-                </Alert>
-              )}
-              <form onSubmit={handleSaveProfile} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Input
-                    label="Full Name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    required
-                  />
-                  <Input
-                    label="Primary City"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Bengaluru"
-                  />
-                  <Input
-                    label="Neighborhood"
-                    value={neighborhood}
-                    onChange={(e) => setNeighborhood(e.target.value)}
-                    placeholder="Indiranagar"
-                  />
-                  <Input label="Bio" value={bio} onChange={(e) => setBio(e.target.value)} />
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" variant="primary">
-                    Save Unified Profile
-                  </Button>
-                </div>
-              </form>
-            </Card>
+              <button
+                type="button"
+                onClick={() => setTab("DISCOVERY")}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  tab === "DISCOVERY"
+                    ? "bg-[#F5C542] text-[#242424]"
+                    : "text-[#737373] hover:text-[#242424]"
+                }`}
+              >
+                Map & Search
+              </button>
+              {privateTabs.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => requireSignedIn(item.key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    tab === item.key
+                      ? "bg-[#F5C542] text-[#242424]"
+                      : "text-[#737373] hover:text-[#242424]"
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
+        )}
+      </header>
 
-          <div className="space-y-4">
-            <StatCard
-              label="Account Roles"
-              value={user.roles.join(" + ")}
-              hint={`Currently viewing as ${user.active_role}`}
-              tone="primary"
-              icon={<UserIcon size={18} />}
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+        {tab === "HOME" && (
+          <MarketplaceHome
+            categories={categories}
+            popularItems={popularItems}
+            recentItems={recentItems}
+            loading={homeLoading}
+            preferredLocation={preferredLocation}
+            onOpenLocationPicker={() => setLocationModalOpen(true)}
+            onSearchSubmit={handleNavigateSearch}
+            onListYourItem={() => void handleListYourItem()}
+          />
+        )}
+
+        {tab === "DISCOVERY" && (
+          <DiscoveryPanel
+            categories={categories}
+            preferredLocation={preferredLocation}
+            onOpenLocationPicker={() => setLocationModalOpen(true)}
+            initialQuery={discoveryQuery}
+            initialCategoryId={discoveryCategoryId}
+            initialSubcategoryId={discoverySubcategoryId}
+          />
+        )}
+
+        {tab === "MY_LISTINGS" && (
+          user ? (
+            <OwnerListingsPanel categories={categories} />
+          ) : (
+            <Card title="Sign In Required">
+              <Button variant="primary" onClick={() => setAuthModalOpen(true)}>
+                Sign In as Owner
+              </Button>
+            </Card>
+          )
+        )}
+
+        {tab === "NEGOTIATIONS" && (
+          user ? (
+            <NegotiationsPanel
+              onRentalConfirmed={(rentalId) => {
+                setFocusedRentalId(rentalId);
+                setTab("RENTALS");
+              }}
             />
-            <Card title="Trust & Security">
-              <div className="space-y-2.5 text-xs text-[#34495E]">
-                <div className="flex items-center justify-between">
-                  <span>Email Verification</span>
-                  <Badge tone={user.is_verified ? "success" : "neutral"}>
-                    {user.is_verified ? "Verified" : "Unverified"}
-                  </Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Rental-Only Safeguard</span>
-                  <Badge tone="accent">Active</Badge>
-                </div>
-                <p className="border-t border-[#F2F4F5] pt-2 leading-relaxed text-[#5C6873]">
-                  Use the header role switcher anytime to alternate between
-                  listing items (Owner) and booking nearby rentals (Renter).
-                </p>
-              </div>
+          ) : (
+            <Card title="Sign In Required">
+              <Button variant="primary" onClick={() => setAuthModalOpen(true)}>
+                Sign In to View Negotiations
+              </Button>
             </Card>
+          )
+        )}
+
+        {tab === "RENTALS" && (
+          user ? (
+            <RentalsPanel initialRentalId={focusedRentalId} />
+          ) : (
+            <Card title="Sign In Required">
+              <Button variant="primary" onClick={() => setAuthModalOpen(true)}>
+                Sign In to View Rentals
+              </Button>
+            </Card>
+          )
+        )}
+
+        {tab === "PROFILE" && user && (
+          <div className="grid gap-6 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <Card
+                title="Unified Account Profile"
+                subtitle="One identity backs both your Owner and Renter roles"
+              >
+                {profileNotice && (
+                  <Alert tone="success" className="mb-4">
+                    {profileNotice}
+                  </Alert>
+                )}
+                {profileError && (
+                  <Alert tone="error" className="mb-4">
+                    {profileError}
+                  </Alert>
+                )}
+                <form onSubmit={handleSaveProfile} className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Full Name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Primary City"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Your city"
+                    />
+                    <Input
+                      label="Neighborhood"
+                      value={neighborhood}
+                      onChange={(e) => setNeighborhood(e.target.value)}
+                      placeholder="Area / locality"
+                    />
+                    <Input
+                      label="Bio"
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="submit" variant="primary">
+                      Save Unified Profile
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            </div>
+
+            <div className="space-y-4">
+              <StatCard
+                label="Account Roles"
+                value={user.roles.join(" + ")}
+                hint={`Active view: ${user.active_role}`}
+                tone="primary"
+                icon={<UserIcon size={18} />}
+              />
+              <Card title="Trust & Privacy">
+                <div className="space-y-2.5 text-xs text-[#737373]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#242424]">Email Status</span>
+                    <Badge tone={user.is_verified ? "success" : "neutral"}>
+                      {user.is_verified ? "Verified" : "Unverified"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#242424]">Marketplace Rule</span>
+                    <Badge tone="accent">Rental Only</Badge>
+                  </div>
+                </div>
+              </Card>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {tab === "MEMBERSHIPS" && (
-        <div className="space-y-6">
-          {membershipNotice && <Alert tone="success">{membershipNotice}</Alert>}
-          {membershipError && <Alert tone="error">{membershipError}</Alert>}
+        {tab === "MEMBERSHIPS" && user && (
+          <div className="space-y-6">
+            {membershipNotice && <Alert tone="success">{membershipNotice}</Alert>}
+            {membershipError && <Alert tone="error">{membershipError}</Alert>}
 
-          <Card
-            title="Active Subscriptions"
-            subtitle="Server-enforced membership plans & entitlements"
-          >
-            {loadingMemberships ? (
-              <p className="text-sm text-[#5C6873]">
-                Loading subscription status...
-              </p>
-            ) : memberships.filter((m) => m.status === "ACTIVE").length ===
-              0 ? (
-              <p className="text-sm text-[#5C6873]">
-                No paid memberships active yet. Choose a plan below to boost
-                entitlements.
-              </p>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2">
-                {memberships
-                  .filter((m) => m.status === "ACTIVE")
-                  .map((m) => (
+            <Card
+              title="Active Subscriptions"
+              subtitle="Server-enforced membership plans & entitlements"
+            >
+              {loadingMemberships ? (
+                <p className="text-sm text-[#737373]">
+                  Loading subscription status...
+                </p>
+              ) : memberships.filter((m) => m.status === "ACTIVE").length ===
+                0 ? (
+                <p className="text-sm text-[#737373]">
+                  No paid memberships active yet. Choose a plan below.
+                </p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {memberships
+                    .filter((m) => m.status === "ACTIVE")
+                    .map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#BBF7D0] bg-[#EAF7EE] p-4"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <CheckCircleIcon
+                              size={16}
+                              className="text-[#166534]"
+                            />
+                            <p className="text-sm font-bold text-[#242424]">
+                              {m.plan.name}
+                            </p>
+                            <Badge tone="success">{m.plan.role_scope}</Badge>
+                          </div>
+                          <p className="mt-1 text-xs text-[#737373]">
+                            {m.ends_at
+                              ? `Valid until ${new Date(m.ends_at).toLocaleDateString()}`
+                              : `Active since ${new Date(m.starts_at).toLocaleDateString()}`}
+                          </p>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleCancelMembership(m.id)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </Card>
+
+            <Card
+              title="Configurable Membership Plans"
+              subtitle="Owner and Renter benefit tiers stored directly in PostgreSQL"
+            >
+              <div className="grid gap-4 md:grid-cols-3">
+                {plans.map((plan) => {
+                  const isActivePlan = memberships.some(
+                    (m) => m.status === "ACTIVE" && m.plan.id === plan.id,
+                  );
+                  return (
                     <div
-                      key={m.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-[#1E7E4E]/30 bg-[#1E7E4E]/5 p-4"
+                      key={plan.id}
+                      className={`flex flex-col justify-between rounded-2xl border p-5 transition ${
+                        isActivePlan
+                          ? "border-[#D99B00] bg-[#FFF9E8] ring-2 ring-[#F5C542]"
+                          : "border-[#EAEAEA] bg-white hover:border-[#D99B00]"
+                      }`}
                     >
                       <div>
-                        <div className="flex items-center gap-2">
-                          <CheckCircleIcon
-                            size={16}
-                            className="text-[#1E7E4E]"
-                          />
-                          <p className="text-sm font-semibold text-[#172B40]">
-                            {m.plan.name}
-                          </p>
-                          <Badge tone="success">{m.plan.role_scope}</Badge>
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge
+                            tone={
+                              plan.role_scope === "OWNER" ? "primary" : "accent"
+                            }
+                          >
+                            {plan.role_scope}
+                          </Badge>
+                          <span className="text-xs font-bold uppercase tracking-wide text-[#737373]">
+                            {plan.tier}
+                          </span>
                         </div>
-                        <p className="mt-1 text-xs text-[#5C6873]">
-                          {m.ends_at
-                            ? `Valid until ${new Date(m.ends_at).toLocaleDateString()}`
-                            : `Active since ${new Date(m.starts_at).toLocaleDateString()}`}
+                        <h3 className="mt-3 text-base font-bold text-[#242424]">
+                          {plan.name}
+                        </h3>
+                        <p className="mt-1 text-2xl font-extrabold text-[#242424]">
+                          ₹{(plan.monthly_price_paise / 100).toFixed(0)}
+                          <span className="text-xs font-normal text-[#737373]">
+                            {" "}
+                            / {plan.billing_interval_days}d
+                          </span>
+                        </p>
+                        <p className="mt-2 text-xs leading-relaxed text-[#737373]">
+                          {plan.description}
                         </p>
                       </div>
                       <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleCancelMembership(m.id)}
+                        variant={isActivePlan ? "outline" : "primary"}
+                        disabled={isActivePlan}
+                        className="mt-5 w-full"
+                        onClick={() => void handleSubscribe(plan.id)}
                       >
-                        Cancel
+                        {isActivePlan ? "Current Active Plan" : "Select Plan"}
                       </Button>
                     </div>
-                  ))}
+                  );
+                })}
               </div>
-            )}
-          </Card>
+            </Card>
+          </div>
+        )}
+      </main>
 
-          <Card
-            title="Configurable Membership Plans"
-            subtitle="Separate Owner and Renter benefit tiers stored directly in PostgreSQL"
-          >
-            <div className="grid gap-4 md:grid-cols-3">
-              {plans.map((plan) => {
-                const isActivePlan = memberships.some(
-                  (m) => m.status === "ACTIVE" && m.plan.id === plan.id,
-                );
-                return (
-                  <div
-                    key={plan.id}
-                    className={`flex flex-col justify-between rounded-xl border p-5 transition ${
-                      isActivePlan
-                        ? "border-[#172B40] bg-[#F8FAFB] ring-2 ring-[#D99A36]/40"
-                        : "border-[#DCE1E5] bg-white hover:border-[#C6CDD4]"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          tone={
-                            plan.role_scope === "OWNER" ? "primary" : "accent"
-                          }
-                        >
-                          {plan.role_scope}
-                        </Badge>
-                        <span className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
-                          {plan.tier}
-                        </span>
-                      </div>
-                      <h3 className="mt-3 text-base font-bold text-[#172B40]">
-                        {plan.name}
-                      </h3>
-                      <p className="mt-1 text-2xl font-bold tracking-tight text-[#172B40]">
-                        ₹{(plan.monthly_price_paise / 100).toFixed(0)}
-                        <span className="text-xs font-normal text-[#5C6873]">
-                          {" "}
-                          / {plan.billing_interval_days}d
-                        </span>
-                      </p>
-                      <p className="mt-2 text-xs leading-relaxed text-[#5C6873]">
-                        {plan.description}
-                      </p>
-                    </div>
-                    <Button
-                      variant={
-                        isActivePlan
-                          ? "outline"
-                          : plan.tier === "PRO"
-                            ? "accent"
-                            : "primary"
-                      }
-                      disabled={isActivePlan}
-                      className="mt-5 w-full"
-                      onClick={() => void handleSubscribe(plan.id)}
-                    >
-                      {isActivePlan ? "Current Active Plan" : "Select Plan"}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        </div>
-      )}
+      <Modal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        title="Sign in or Create Account"
+        subtitle="One unified Anytime account for both Renting and Listing"
+        maxWidth="md"
+      >
+        <AuthPanel
+          appName="Anytime"
+          allowRegistration={true}
+          onSuccess={() => setAuthModalOpen(false)}
+        />
+      </Modal>
+
+      <LocationPickerModal
+        open={locationModalOpen}
+        onClose={() => setLocationModalOpen(false)}
+        currentLocation={preferredLocation}
+        onSelect={handleSelectPreferredLocation}
+      />
     </div>
   );
 }

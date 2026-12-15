@@ -19,18 +19,18 @@ export function Input({
     <div className="space-y-1.5">
       <label
         htmlFor={inputId}
-        className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]"
+        className="block text-[11px] font-semibold uppercase tracking-wider text-[#737373]"
       >
         {label}
       </label>
       <input
         id={inputId}
-        className={`w-full rounded-lg border bg-white px-3.5 py-2 text-sm text-[#252B32] shadow-xs transition placeholder:text-[#5C6873]/80 hover:border-[#C6CDD4] focus:border-[#172B40] focus:outline-none focus:ring-2 focus:ring-[#D99A36]/35 disabled:cursor-not-allowed disabled:bg-[#F2F4F5] disabled:text-[#5C6873] ${
-          error ? "border-[#B9382C]" : "border-[#DCE1E5]"
+        className={`w-full rounded-xl border bg-white px-3.5 py-2 text-sm text-[#242424] shadow-xs transition placeholder:text-[#737373]/75 hover:border-[#D99B00]/50 focus:border-[#D99B00] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/45 disabled:cursor-not-allowed disabled:bg-[#FFF9E8] disabled:text-[#737373] ${
+          error ? "border-[#B9382C]" : "border-[#EAEAEA]"
         } ${className}`}
         {...props}
       />
-      {hint && !error && <p className="text-xs text-[#5C6873]">{hint}</p>}
+      {hint && !error && <p className="text-xs text-[#737373]">{hint}</p>}
       {error && <p className="text-xs font-medium text-[#B9382C]">{error}</p>}
     </div>
   );
