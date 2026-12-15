@@ -1,0 +1,23 @@
+{
+  "name": "anytime-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ANYTIME — Rental-only peer-to-peer marketplace monorepo",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@anytime/web",
+    "dev:delivery": "npm run dev --workspace=@anytime/delivery",
+    "dev:admin": "npm run dev --workspace=@anytime/admin",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "check": "bash scripts/check.sh"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

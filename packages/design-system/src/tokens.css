@@ -1,0 +1,20 @@
+:root {
+  --anytime-primary: #172B40;
+  --anytime-secondary: #34495E;
+  --anytime-accent: #D99A36;
+  --anytime-background: #F2F4F5;
+  --anytime-surface: #FFFFFF;
+  --anytime-text: #252B32;
+  --anytime-text-muted: #5C6873;
+  --anytime-border: #DCE1E5;
+  --anytime-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+html,
+body {
+  background-color: var(--anytime-background);
+  color: var(--anytime-text);
+  font-family: var(--anytime-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

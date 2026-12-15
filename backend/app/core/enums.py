@@ -1,0 +1,80 @@
+from enum import StrEnum
+
+
+class AccountCapability(StrEnum):
+    """Capabilities available on every standard ANYTIME user account."""
+
+    OWNER = "OWNER"
+    RENTER = "RENTER"
+
+
+class PlatformRole(StrEnum):
+    """Top-level platform access roles."""
+
+    USER = "USER"
+    DELIVERY_PARTNER = "DELIVERY_PARTNER"
+    ADMIN = "ADMIN"
+
+
+class FulfillmentMode(StrEnum):
+    """Independent fulfillment option for pickup and return legs."""
+
+    SELF = "SELF"
+    DELIVERY = "DELIVERY"
+
+
+class RentalStatus(StrEnum):
+    """Canonical rental lifecycle states."""
+
+    NEGOTIATING = "NEGOTIATING"
+    CONFIRMED = "CONFIRMED"
+    PICKUP_PENDING = "PICKUP_PENDING"
+    HANDED_OVER = "HANDED_OVER"
+    ACTIVE = "ACTIVE"
+    RETURN_PENDING = "RETURN_PENDING"
+    RETURNED = "RETURNED"
+    COMPLETED = "COMPLETED"
+    DISPUTED = "DISPUTED"
+    CANCELLED = "CANCELLED"
+
+
+class DeliveryLegType(StrEnum):
+    """Delivery partner leg direction."""
+
+    PICKUP = "PICKUP"
+    RETURN = "RETURN"
+
+
+class DeliveryLegStatus(StrEnum):
+    """Delivery partner leg execution state."""
+
+    REQUESTED = "REQUESTED"
+    ASSIGNED = "ASSIGNED"
+    EN_ROUTE = "EN_ROUTE"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class ConditionStage(StrEnum):
+    """Mandatory condition evidence checkpoints."""
+
+    PRE_HANDOVER = "PRE_HANDOVER"
+    POST_RETURN = "POST_RETURN"
+
+
+class DisputeStatus(StrEnum):
+    """Dispute resolution workflow states."""
+
+    OPEN = "OPEN"
+    UNDER_REVIEW = "UNDER_REVIEW"
+    RESOLVED = "RESOLVED"
+    CLOSED = "CLOSED"
+
+
+class MembershipPlanTier(StrEnum):
+    """Configurable membership plan tiers."""
+
+    FREE = "FREE"
+    PLUS = "PLUS"
+    PRO = "PRO"
