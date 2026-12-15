@@ -27,14 +27,25 @@
 - `GET /health` — Root service readiness check.
 - `GET /api/v1/health?check_db=false|true` — Versioned health check with optional live PostgreSQL ping.
 
-### M1 — Identity & Membership Foundations
-- `POST /api/v1/auth/register` — Register unified account (`USER` or `DELIVERY_PARTNER` application).
-- `POST /api/v1/auth/login` — Issue access + refresh tokens.
-- `POST /api/v1/auth/refresh` — Rotate access token.
-- `GET /api/v1/users/me` — Current account profile, capabilities (`OWNER`, `RENTER`), active membership.
-- `PATCH /api/v1/users/me` — Update profile details.
-- `GET /api/v1/memberships/plans` — List active configurable membership plans.
-- `POST /api/v1/memberships/subscribe` — Subscribe or switch membership plan.
+### M1 — Identity, RBAC & Membership Foundations (Implemented)
+- `POST /api/v1/auth/register` — Register unified Owner+Renter account (`STANDARD`) or `DELIVERY_PARTNER` applicant (`ADMIN` rejected with `403`).
+- `POST /api/v1/auth/login` — Verify password hash, create `auth_sessions` record, issue JWT access + opaque refresh tokens.
+- `POST /api/v1/auth/refresh` — Rotate refresh token and issue a fresh access token.
+- `POST /api/v1/auth/logout` — Revoke current session (or `all_sessions=true`).
+- `POST /api/v1/auth/password-reset/request` — Create single-use password reset token record.
+- `POST /api/v1/auth/password-reset/confirm` — Validate reset token, update password hash, and revoke active sessions.
+- `GET /api/v1/users/me` — Current account profile, granted roles, `active_role`, and delivery partner profile (if applicable).
+- `PATCH /api/v1/users/me` — Update shared profile and phone.
+- `POST /api/v1/users/me/switch-role` — Switch `active_role` between granted roles (`OWNER` ↔ `RENTER`) and issue updated token.
+- `GET /api/v1/users/me/delivery-profile` & `PATCH /api/v1/users/me/delivery-profile` — Delivery partner vehicle/service-area endpoints (`DELIVERY_PARTNER` role).
+- `GET /api/v1/memberships/plans` — List active DB-configured plans (filterable by `role_scope=OWNER|RENTER`).
+- `GET /api/v1/memberships/me` — List user's subscriptions (auto-expiring elapsed `ends_at`) and resolved entitlements per scope.
+- `POST /api/v1/memberships/subscribe` — Activate or switch plan in matching `role_scope`.
+- `POST /api/v1/memberships/{membership_id}/cancel` — Cancel an active subscription.
+- `GET /api/v1/admin/overview` — Platform metrics (`ADMIN` role required).
+- `GET /api/v1/admin/users` — User & partner directory (`ADMIN` role required).
+- `GET /api/v1/admin/membership-plans`, `POST /api/v1/admin/membership-plans`, `PATCH /api/v1/admin/membership-plans/{plan_id}` — Configure DB plans/prices (`ADMIN` role required).
+- `PATCH /api/v1/admin/delivery-partners/{user_id}/status` — Approve or suspend delivery partners (`ADMIN` role required).
 
 ### M2 — Rental-Only Items & Nearby Discovery
 - `POST /api/v1/items` — Create rental listing (enforces self-pickup & self-return always enabled; optional delivery toggles).

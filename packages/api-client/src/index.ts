@@ -1,4 +1,24 @@
-import type { ApiErrorPayload, HealthResponse } from "@anytime/shared-types";
+import type {
+  AdminOverview,
+  AdminUserSummary,
+  ApiErrorPayload,
+  AuthResponse,
+  DeliveryApprovalStatus,
+  DeliveryPartnerProfile,
+  HealthResponse,
+  LoginRequest,
+  MembershipPlan,
+  MembershipPlanUpdateRequest,
+  MembershipRoleScope,
+  MyMembershipsResponse,
+  RegisterRequest,
+  SwitchRoleResponse,
+  UpdateDeliveryPartnerProfileRequest,
+  UpdateProfileRequest,
+  UserMembership,
+  UserRole,
+  UserSummary,
+} from "@anytime/shared-types";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -14,9 +34,42 @@ export class ApiClientError extends Error {
   }
 }
 
+export interface StoredTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
 export interface ApiClientConfig {
   baseUrl: string;
   getAuthToken?: () => string | null | undefined;
+}
+
+export function createBrowserTokenStorage(storageKey = "anytime_auth_tokens") {
+  return {
+    load(): StoredTokens | null {
+      if (typeof window === "undefined") return null;
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Partial<StoredTokens>;
+        if (!parsed.accessToken || !parsed.refreshToken) return null;
+        return {
+          accessToken: parsed.accessToken,
+          refreshToken: parsed.refreshToken,
+        };
+      } catch {
+        return null;
+      }
+    },
+    save(tokens: StoredTokens): void {
+      if (typeof window === "undefined") return;
+      window.localStorage.setItem(storageKey, JSON.stringify(tokens));
+    },
+    clear(): void {
+      if (typeof window === "undefined") return;
+      window.localStorage.removeItem(storageKey);
+    },
+  };
 }
 
 export class AnytimeApiClient {
@@ -60,9 +113,13 @@ export class AnytimeApiClient {
           details: body.details,
         };
       } catch {
-        // Keep fallback error payload when response body is not JSON.
+        // Keep fallback payload when response body is not JSON.
       }
       throw new ApiClientError(response.status, payload);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
     }
 
     return (await response.json()) as T;
@@ -70,6 +127,143 @@ export class AnytimeApiClient {
 
   getHealth(): Promise<HealthResponse> {
     return this.request<HealthResponse>("/health", { method: "GET" });
+  }
+
+  register(payload: RegisterRequest): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  login(payload: LoginRequest): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  refresh(refreshToken: string): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  }
+
+  logout(allSessions = false): Promise<void> {
+    return this.request<void>("/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ all_sessions: allSessions }),
+    });
+  }
+
+  requestPasswordReset(email: string): Promise<{ message: string }> {
+    return this.request<{ message: string }>("/auth/password-reset/request", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  confirmPasswordReset(
+    token: string,
+    newPassword: string,
+  ): Promise<{ message: string }> {
+    return this.request<{ message: string }>("/auth/password-reset/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  }
+
+  getMe(): Promise<UserSummary> {
+    return this.request<UserSummary>("/users/me", { method: "GET" });
+  }
+
+  updateMe(payload: UpdateProfileRequest): Promise<UserSummary> {
+    return this.request<UserSummary>("/users/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  switchRole(targetRole: UserRole): Promise<SwitchRoleResponse> {
+    return this.request<SwitchRoleResponse>("/users/me/switch-role", {
+      method: "POST",
+      body: JSON.stringify({ target_role: targetRole }),
+    });
+  }
+
+  updateDeliveryProfile(
+    payload: UpdateDeliveryPartnerProfileRequest,
+  ): Promise<DeliveryPartnerProfile> {
+    return this.request<DeliveryPartnerProfile>("/users/me/delivery-profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getMembershipPlans(
+    roleScope?: MembershipRoleScope,
+  ): Promise<MembershipPlan[]> {
+    const query = roleScope ? `?role_scope=${roleScope}` : "";
+    return this.request<MembershipPlan[]>(`/memberships/plans${query}`, {
+      method: "GET",
+    });
+  }
+
+  getMyMemberships(): Promise<MyMembershipsResponse> {
+    return this.request<MyMembershipsResponse>("/memberships/me", {
+      method: "GET",
+    });
+  }
+
+  subscribePlan(planId: string): Promise<UserMembership> {
+    return this.request<UserMembership>("/memberships/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ plan_id: planId }),
+    });
+  }
+
+  cancelMembership(membershipId: string): Promise<UserMembership> {
+    return this.request<UserMembership>(`/memberships/${membershipId}/cancel`, {
+      method: "POST",
+    });
+  }
+
+  getAdminOverview(): Promise<AdminOverview> {
+    return this.request<AdminOverview>("/admin/overview", { method: "GET" });
+  }
+
+  getAdminUsers(): Promise<AdminUserSummary[]> {
+    return this.request<AdminUserSummary[]>("/admin/users", { method: "GET" });
+  }
+
+  getAdminPlans(): Promise<MembershipPlan[]> {
+    return this.request<MembershipPlan[]>("/admin/membership-plans", {
+      method: "GET",
+    });
+  }
+
+  updateAdminPlan(
+    planId: string,
+    payload: MembershipPlanUpdateRequest,
+  ): Promise<MembershipPlan> {
+    return this.request<MembershipPlan>(`/admin/membership-plans/${planId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updatePartnerApproval(
+    userId: string,
+    approvalStatus: DeliveryApprovalStatus,
+  ): Promise<DeliveryPartnerProfile> {
+    return this.request<DeliveryPartnerProfile>(
+      `/admin/delivery-partners/${userId}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ approval_status: approvalStatus }),
+      },
+    );
   }
 }
 

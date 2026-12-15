@@ -8,6 +8,23 @@ class AccountCapability(StrEnum):
     RENTER = "RENTER"
 
 
+class UserRole(StrEnum):
+    """Granular RBAC roles assignable to user accounts."""
+
+    OWNER = "OWNER"
+    RENTER = "RENTER"
+    DELIVERY_PARTNER = "DELIVERY_PARTNER"
+    ADMIN = "ADMIN"
+
+
+class DeliveryApprovalStatus(StrEnum):
+    """Onboarding status for delivery partners."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    SUSPENDED = "SUSPENDED"
+
+
 class PlatformRole(StrEnum):
     """Top-level platform access roles."""
 
@@ -72,9 +89,25 @@ class DisputeStatus(StrEnum):
     CLOSED = "CLOSED"
 
 
+class MembershipRoleScope(StrEnum):
+    """Role scope for configurable membership plans."""
+
+    OWNER = "OWNER"
+    RENTER = "RENTER"
+
+
 class MembershipPlanTier(StrEnum):
     """Configurable membership plan tiers."""
 
     FREE = "FREE"
+    BASIC = "BASIC"
     PLUS = "PLUS"
     PRO = "PRO"
+
+
+class SubscriptionStatus(StrEnum):
+    """Lifecycle states for user membership subscriptions."""
+
+    ACTIVE = "ACTIVE"
+    CANCELLED = "CANCELLED"
+    EXPIRED = "EXPIRED"

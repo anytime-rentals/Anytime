@@ -30,5 +30,5 @@ def test_domain_enums_reflect_product_invariants() -> None:
     assert set(AccountCapability) == {"OWNER", "RENTER"}
     assert set(FulfillmentMode) == {"SELF", "DELIVERY"}
     assert "ACTIVE" in set(RentalStatus)
-    assert set(MembershipPlanTier) == {"FREE", "PLUS", "PRO"}
+    assert set(MembershipPlanTier) == {"FREE", "BASIC", "PLUS", "PRO"}
     assert "rentals" in PLANNED_MODULES

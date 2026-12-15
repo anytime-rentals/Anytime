@@ -1,11 +1,11 @@
 # TASK TRACKER — ANYTIME
 
 Last Updated: 2026-12-15  
-Current Milestone: **M0 — Repository Audit + Monorepo Setup**
+Current Milestone: **M1 — Core Identity, RBAC & Membership Foundation (Completed)**
 
 ---
 
-## Completed Tasks (M0)
+## Completed Tasks (M0–M1)
 
 | ID | Task | Area | Notes |
 | --- | --- | --- | --- |
@@ -18,17 +18,17 @@ Current Milestone: **M0 — Repository Audit + Monorepo Setup**
 | M0-07 | Scaffold `backend/` FastAPI + SQLAlchemy + Alembic + pytest | Backend | Health endpoints, settings, Base/session, enums, exception handler |
 | M0-08 | Add `infrastructure/` Docker Compose & `scripts/` | DevOps | Postgres 16, Redis 7, MinIO + `setup.sh` / `check.sh` |
 | M0-09 | Author M0 documentation (`README.md` + 6 `docs/*.md` deliverables) | Docs | All required docs written in `docs/` |
+| M1-01 | User, profile, role, session, reset, partner & membership models + Alembic `20261215_0001` migration | Backend / DB | 8 tables + 6 seeded configurable plans |
+| M1-02 | Auth, session revocation, password reset, unified Owner/Renter role switching & Admin RBAC | Backend / API | JWT + Argon2 + `auth_sessions` + CLI admin bootstrap |
+| M1-03 | Configurable membership plan retrieval, subscription activation, expiry & entitlements | Backend / API | DB-backed plans & runtime entitlement resolution |
+| M1-04 | Shared `AuthProvider`, `ProtectedAuthShell`, and auth flows across `web`, `delivery`, `admin` | Packages / Frontend | Login, registration, protected routes, role switch, logout |
 
 ---
 
-## Pending Tasks (M1–M6)
+## Pending Tasks (M2–M6)
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M1-01 | User, partner profile & membership SQLAlchemy models + initial Alembic migration | M1 | Pending |
-| M1-02 | Auth endpoints (register, login, refresh, `/users/me`) + RBAC dependencies | M1 | Pending |
-| M1-03 | Membership plan listing & subscription endpoints | M1 | Pending |
-| M1-04 | Shared auth state & protected layouts across `web`, `delivery`, `admin` | M1 | Pending |
 | M2-01 | Rental-only `items`, `item_media`, `item_availability_blocks` schema & APIs | M2 | Pending |
 | M2-02 | Nearby discovery & owner listing UI in `apps/web` | M2 | Pending |
 | M3-01 | Negotiation, `rentals` (Rental ID + Rental Pass), and `rental_otps` | M3 | Pending |
@@ -41,5 +41,6 @@ Current Milestone: **M0 — Repository Audit + Monorepo Setup**
 
 ## Blocked / Open Decisions
 
-- None in M0.
-- Note for M1+: Docker Desktop must be running locally before executing `alembic upgrade head` against PostgreSQL 16.
+- None in M1.
+- Verified `alembic upgrade head` against PostgreSQL 16 (`anytime-postgres`) with all 6 default configurable membership plans seeded.
+- Live payment gateway integration for paid membership tiers is intentionally deferred from M1 per specification.

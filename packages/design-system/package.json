@@ -12,6 +12,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@anytime/api-client": "*",
+    "@anytime/shared-types": "*"
+  },
   "peerDependencies": {
     "react": ">=18.0.0"
   },

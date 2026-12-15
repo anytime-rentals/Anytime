@@ -8,21 +8,28 @@
 
 ## 1. Core Tables & Relationships
 
-### Identity & Access
+### Identity, RBAC & Auth Sessions (Implemented in M1)
 - **`users`**
-  - `id` (UUID PK), `email` (unique), `phone` (unique, nullable), `password_hash`, `full_name`
-  - `platform_role` (`USER | DELIVERY_PARTNER | ADMIN`)
-  - `can_own` (bool, default `true`), `can_rent` (bool, default `true`) — single account supports both roles
+  - `id` (UUID PK), `email` (unique, indexed), `phone` (unique, nullable), `password_hash`, `active_role` (`OWNER | RENTER | DELIVERY_PARTNER | ADMIN`)
   - `is_verified`, `is_active`
+- **`user_profiles`**
+  - `id` (UUID PK), `user_id` (FK `users.id`, unique), `full_name`, `display_name`, `bio`, `city`, `neighborhood`, `avatar_url`
+- **`user_roles`**
+  - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `role` (`OWNER | RENTER | DELIVERY_PARTNER | ADMIN`), `is_active`, `granted_by_user_id` (nullable FK `users.id`)
+  - Unique constraint on `(user_id, role)`; standard registration grants both `OWNER` and `RENTER` under one account
 - **`delivery_partner_profiles`**
-  - `id` (UUID PK), `user_id` (FK `users.id`, unique), `vehicle_type`, `service_area`, `approval_status` (`PENDING | APPROVED | SUSPENDED`)
+  - `id` (UUID PK), `user_id` (FK `users.id`, unique), `vehicle_type`, `service_area`, `license_number`, `approval_status` (`PENDING | APPROVED | SUSPENDED`)
+- **`auth_sessions`**
+  - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `refresh_token_hash` (unique), `active_role`, `expires_at`, `revoked_at`, `user_agent`, `ip_address`
+- **`password_reset_tokens`**
+  - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `token_hash` (unique), `expires_at`, `used_at`
 
-### Configurable Memberships
+### Configurable Memberships (Implemented in M1)
 - **`membership_plans`**
-  - `id` (UUID PK), `code` (unique slug, e.g. `FREE`, `PLUS`, `PRO`), `tier` (`FREE | PLUS | PRO`), `name`, `description`
-  - `monthly_price_cents`, `max_active_listings`, `platform_fee_bps`, `delivery_discount_bps`, `is_active`
+  - `id` (UUID PK), `code` (unique, e.g. `OWNER_FREE`, `OWNER_PLUS`, `OWNER_PRO`, `RENTER_BASIC`, `RENTER_PLUS`, `RENTER_PRO`), `role_scope` (`OWNER | RENTER`), `tier` (`FREE | BASIC | PLUS | PRO`), `name`, `description`
+  - `currency` (`INR`), `monthly_price_paise`, `billing_interval_days`, `entitlements_json`, `is_default`, `is_active`
 - **`user_memberships`**
-  - `id` (UUID PK), `user_id` (FK `users.id`), `plan_id` (FK `membership_plans.id`), `status` (`ACTIVE | CANCELLED | EXPIRED`), `starts_at`, `ends_at`
+  - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `plan_id` (FK `membership_plans.id`), `role_scope` (`OWNER | RENTER`), `status` (`ACTIVE | CANCELLED | EXPIRED`), `starts_at`, `ends_at`, `cancelled_at`
 
 ### Rental-Only Inventory
 - **`items`**

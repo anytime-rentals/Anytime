@@ -1,0 +1,158 @@
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.core.deps import AuthContext, ensure_utc
+from app.core.enums import DeliveryApprovalStatus, UserRole
+from app.core.exceptions import AnytimeError
+from app.core.security import create_access_token
+from app.models import User
+from app.schemas import (
+    DeliveryPartnerProfileOut,
+    DeliveryPartnerProfileUpdateRequest,
+    TokenPair,
+    UserProfileOut,
+    UserProfileUpdateRequest,
+    UserSummaryOut,
+)
+
+
+def serialize_user_summary(user: User) -> UserSummaryOut:
+    """Build canonical UserSummaryOut from a loaded User ORM instance."""
+    granted_roles = [
+        UserRole(assignment.role)
+        for assignment in user.role_assignments
+        if assignment.is_active
+    ]
+    active_role = UserRole(user.active_role)
+    if granted_roles and active_role not in granted_roles:
+        active_role = granted_roles[0]
+
+    profile_obj = user.profile
+    profile_out = UserProfileOut(
+        full_name=profile_obj.full_name if profile_obj else "",
+        display_name=profile_obj.display_name if profile_obj else None,
+        bio=profile_obj.bio if profile_obj else None,
+        city=profile_obj.city if profile_obj else None,
+        neighborhood=profile_obj.neighborhood if profile_obj else None,
+        avatar_url=profile_obj.avatar_url if profile_obj else None,
+    )
+
+    partner_out: DeliveryPartnerProfileOut | None = None
+    if user.delivery_partner_profile is not None:
+        partner_out = DeliveryPartnerProfileOut(
+            vehicle_type=user.delivery_partner_profile.vehicle_type,
+            service_area=user.delivery_partner_profile.service_area,
+            license_number=user.delivery_partner_profile.license_number,
+            approval_status=DeliveryApprovalStatus(
+                user.delivery_partner_profile.approval_status
+            ),
+        )
+
+    return UserSummaryOut(
+        id=user.id,
+        email=user.email,
+        phone=user.phone,
+        active_role=active_role,
+        roles=granted_roles,
+        is_verified=user.is_verified,
+        is_active=user.is_active,
+        created_at=ensure_utc(user.created_at),
+        profile=profile_out,
+        delivery_partner_profile=partner_out,
+    )
+
+
+def update_current_user_profile(
+    db: Session,
+    auth_ctx: AuthContext,
+    payload: UserProfileUpdateRequest,
+) -> UserSummaryOut:
+    """Update shared profile and optional phone for the authenticated user."""
+    user = auth_ctx.user
+    if payload.phone is not None and payload.phone != user.phone:
+        existing_phone = db.scalar(
+            select(User).where(User.phone == payload.phone, User.id != user.id)
+        )
+        if existing_phone is not None:
+            raise AnytimeError(
+                code="PHONE_ALREADY_EXISTS",
+                message="Phone number is already linked to another account.",
+                status_code=409,
+            )
+        user.phone = payload.phone
+
+    if user.profile is not None:
+        for field in ("full_name", "display_name", "bio", "city", "neighborhood", "avatar_url"):
+            value = getattr(payload, field)
+            if value is not None:
+                setattr(user.profile, field, value)
+
+    db.commit()
+    db.refresh(user)
+    return serialize_user_summary(user)
+
+
+def switch_active_role(
+    db: Session,
+    auth_ctx: AuthContext,
+    *,
+    target_role: UserRole,
+    settings: Settings,
+) -> tuple[UserSummaryOut, TokenPair]:
+    """Switch active workspace role if granted on this unified account."""
+    if target_role not in auth_ctx.roles:
+        raise AnytimeError(
+            code="FORBIDDEN",
+            message=f"Account does not hold the {target_role.value} role.",
+            status_code=403,
+        )
+
+    auth_ctx.user.active_role = target_role.value
+    auth_ctx.session.active_role = target_role.value
+    db.commit()
+    db.refresh(auth_ctx.user)
+
+    access_token, expires_at = create_access_token(
+        user_id=auth_ctx.user.id,
+        session_id=auth_ctx.session.id,
+        active_role=target_role.value,
+        roles=[r.value for r in auth_ctx.roles],
+        settings=settings,
+    )
+    tokens = TokenPair(
+        access_token=access_token,
+        refresh_token="",
+        expires_at=expires_at,
+        session_id=auth_ctx.session.id,
+    )
+    return serialize_user_summary(auth_ctx.user), tokens
+
+
+def update_delivery_partner_profile(
+    db: Session,
+    auth_ctx: AuthContext,
+    payload: DeliveryPartnerProfileUpdateRequest,
+) -> DeliveryPartnerProfileOut:
+    """Update delivery partner operational fields without altering approval status."""
+    partner_profile = auth_ctx.user.delivery_partner_profile
+    if partner_profile is None:
+        raise AnytimeError(
+            code="PARTNER_PROFILE_NOT_FOUND",
+            message="Delivery partner profile does not exist for this account.",
+            status_code=404,
+        )
+
+    for field in ("vehicle_type", "service_area", "license_number"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(partner_profile, field, value)
+
+    db.commit()
+    db.refresh(partner_profile)
+    return DeliveryPartnerProfileOut(
+        vehicle_type=partner_profile.vehicle_type,
+        service_area=partner_profile.service_area,
+        license_number=partner_profile.license_number,
+        approval_status=DeliveryApprovalStatus(partner_profile.approval_status),
+    )

@@ -1,0 +1,137 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, EmailStr, Field
+
+from app.core.enums import DeliveryApprovalStatus, UserRole
+
+
+class UserProfileOut(BaseModel):
+    """Public/authenticated user profile fields."""
+
+    full_name: str
+    display_name: str | None = None
+    bio: str | None = None
+    city: str | None = None
+    neighborhood: str | None = None
+    avatar_url: str | None = None
+
+
+class UserProfileUpdateRequest(BaseModel):
+    """Profile update payload for current authenticated user."""
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    display_name: str | None = Field(default=None, max_length=100)
+    bio: str | None = Field(default=None, max_length=1000)
+    city: str | None = Field(default=None, max_length=100)
+    neighborhood: str | None = Field(default=None, max_length=100)
+    avatar_url: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=32)
+
+
+class DeliveryPartnerProfileOut(BaseModel):
+    """Delivery partner onboarding & operational profile."""
+
+    vehicle_type: str
+    service_area: str
+    license_number: str | None = None
+    approval_status: DeliveryApprovalStatus
+
+
+class DeliveryPartnerProfileUpdateRequest(BaseModel):
+    """Update delivery partner vehicle/area details."""
+
+    vehicle_type: str | None = Field(default=None, min_length=2, max_length=50)
+    service_area: str | None = Field(default=None, min_length=2, max_length=150)
+    license_number: str | None = Field(default=None, max_length=100)
+
+
+class SwitchRoleRequest(BaseModel):
+    """Switch active workspace role for a unified user account."""
+
+    target_role: UserRole
+
+
+class UserSummaryOut(BaseModel):
+    """Authenticated user identity, roles, and profile."""
+
+    id: UUID
+    email: EmailStr
+    phone: str | None = None
+    active_role: UserRole
+    roles: list[UserRole]
+    is_verified: bool
+    is_active: bool
+    created_at: datetime
+    profile: UserProfileOut
+    delivery_partner_profile: DeliveryPartnerProfileOut | None = None
+
+
+class RegisterRequest(BaseModel):
+    """Public account registration payload."""
+
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=150)
+    phone: str | None = Field(default=None, max_length=32)
+    city: str | None = Field(default=None, max_length=100)
+    account_type: Literal["STANDARD", "DELIVERY_PARTNER", "ADMIN"] = "STANDARD"
+    vehicle_type: str | None = Field(default=None, max_length=50)
+    service_area: str | None = Field(default=None, max_length=150)
+    license_number: str | None = Field(default=None, max_length=100)
+
+
+class LoginRequest(BaseModel):
+    """Email + password authentication request."""
+
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    """Refresh token rotation payload."""
+
+    refresh_token: str = Field(min_length=16)
+
+
+class LogoutRequest(BaseModel):
+    """Logout payload supporting single-session or all-session revocation."""
+
+    all_sessions: bool = False
+
+
+class PasswordResetRequest(BaseModel):
+    """Initiate password reset flow."""
+
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    """Complete password reset using issued token."""
+
+    token: str = Field(min_length=16)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PasswordResetAckResponse(BaseModel):
+    """Safe password reset acknowledgement."""
+
+    message: str
+
+
+class TokenPair(BaseModel):
+    """JWT access token and opaque refresh token pair."""
+
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    session_id: UUID
+
+
+class AuthResponse(BaseModel):
+    """Authentication response returning tokens and current user state."""
+
+    tokens: TokenPair
+    user: UserSummaryOut
