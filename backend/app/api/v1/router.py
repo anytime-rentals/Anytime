@@ -11,6 +11,7 @@ from app.modules.evidence_disputes import (
 )
 from app.modules.handovers import router as handovers_router
 from app.modules.listings import router as listings_router
+from app.modules.location import router as location_router
 from app.modules.memberships import router as memberships_router
 from app.modules.rentals import negotiations_router, rentals_router
 from app.modules.users import router as users_router
@@ -21,6 +22,7 @@ api_v1_router.include_router(auth_router)
 api_v1_router.include_router(users_router)
 api_v1_router.include_router(memberships_router)
 api_v1_router.include_router(listings_router)
+api_v1_router.include_router(location_router)
 api_v1_router.include_router(negotiations_router)
 api_v1_router.include_router(rentals_router)
 api_v1_router.include_router(delivery_router)

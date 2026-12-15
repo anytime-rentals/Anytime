@@ -133,7 +133,12 @@ def serialize_job(
         destination_neighborhood=job.destination_neighborhood,
         origin_address=job.origin_address if reveal_addresses else None,
         destination_address=job.destination_address if reveal_addresses else None,
+        origin_latitude=job.origin_latitude if reveal_addresses else None,
+        origin_longitude=job.origin_longitude if reveal_addresses else None,
+        destination_latitude=job.destination_latitude if reveal_addresses else None,
+        destination_longitude=job.destination_longitude if reveal_addresses else None,
         estimated_distance_km=job.estimated_distance_km,
+        tracking_active=job.tracking_active,
         currency=job.currency,
         delivery_fee_paise=job.delivery_fee_paise,
         pricing_rule_code=job.pricing_rule_code,
@@ -160,7 +165,8 @@ def create_delivery_jobs_for_rental_in_tx(
     """Create independent PICKUP and/or RETURN delivery jobs inside rental confirmation tx."""
     pricing_rule = resolve_pricing_config(db, city=item.city)
     owner_location = (
-        f"{item.neighborhood}, {item.city}" if item.neighborhood else item.city
+        item.pickup_address
+        or (f"{item.neighborhood}, {item.city}" if item.neighborhood else item.city)
     )
     renter_location = (
         rental.delivery_address_snapshot or f"{item.city} (renter-specified address)"
@@ -178,7 +184,20 @@ def create_delivery_jobs_for_rental_in_tx(
             2,
         )
 
-    legs_to_create: list[tuple[DeliveryLegType, int, str, str, str | None, str | None]] = []
+    legs_to_create: list[
+        tuple[
+            DeliveryLegType,
+            int,
+            str,
+            str,
+            str | None,
+            str | None,
+            float | None,
+            float | None,
+            float | None,
+            float | None,
+        ]
+    ] = []
     if rental.pickup_mode == FulfillmentMode.DELIVERY.value:
         legs_to_create.append(
             (
@@ -188,6 +207,10 @@ def create_delivery_jobs_for_rental_in_tx(
                 renter_location,
                 item.neighborhood,
                 item.city,
+                item.latitude,
+                item.longitude,
+                rental.delivery_latitude,
+                rental.delivery_longitude,
             )
         )
     if rental.return_mode == FulfillmentMode.DELIVERY.value:
@@ -199,11 +222,26 @@ def create_delivery_jobs_for_rental_in_tx(
                 owner_location,
                 item.city,
                 item.neighborhood,
+                rental.delivery_latitude,
+                rental.delivery_longitude,
+                item.latitude,
+                item.longitude,
             )
         )
 
     created_jobs: list[DeliveryJob] = []
-    for leg_type, fee_paise, origin_addr, dest_addr, orig_hood, dest_hood in legs_to_create:
+    for (
+        leg_type,
+        fee_paise,
+        origin_addr,
+        dest_addr,
+        orig_hood,
+        dest_hood,
+        orig_lat,
+        orig_lng,
+        dest_lat,
+        dest_lng,
+    ) in legs_to_create:
         job_code = generate_job_code()
         while (
             db.scalar(select(DeliveryJob.id).where(DeliveryJob.job_code == job_code))
@@ -223,6 +261,10 @@ def create_delivery_jobs_for_rental_in_tx(
             destination_neighborhood=dest_hood,
             origin_address=origin_addr,
             destination_address=dest_addr,
+            origin_latitude=orig_lat,
+            origin_longitude=orig_lng,
+            destination_latitude=dest_lat,
+            destination_longitude=dest_lng,
             estimated_distance_km=distance_km,
             currency=rental.currency,
             delivery_fee_paise=fee_paise,
@@ -275,6 +317,8 @@ def cancel_uncollected_jobs_for_rental_in_tx(
             )
         ).all()
     )
+    from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
     for job in jobs:
         prev = job.status
         job.status = DeliveryLegStatus.CANCELLED.value
@@ -282,6 +326,12 @@ def cancel_uncollected_jobs_for_rental_in_tx(
         job.cancellation_reason = reason or "RENTAL_CANCELLED"
         job.offered_to_partner_id = None
         job.offer_expires_at = None
+        stop_job_tracking_in_tx(
+            job,
+            now=now,
+            reason="JOB_CANCELLED",
+            clear_coordinates=True,
+        )
         db.add(
             DeliveryJobEvent(
                 job_id=job.id,
@@ -722,9 +772,18 @@ def reject_delivery_job(
             status_code=409,
         )
 
+    from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
     prev_status = job.status
     now = datetime.now(UTC)
     _cancel_pending_job_handovers(db, job_id=job.id, now=now)
+    stop_job_tracking_in_tx(
+        job,
+        now=now,
+        reason="JOB_REJECTED_BY_PARTNER",
+        clear_coordinates=True,
+        revoked_partner_id=partner_id,
+    )
     job.status = DeliveryLegStatus.PENDING_ASSIGNMENT.value
     job.assigned_partner_id = None
     job.offered_to_partner_id = None
@@ -775,6 +834,8 @@ def mark_partner_to_pickup(
         )
 
     job.status = DeliveryLegStatus.PARTNER_TO_PICKUP.value
+    job.tracking_active = True
+    job.tracking_stopped_at = None
     db.add(
         DeliveryJobEvent(
             job_id=job.id,
@@ -864,9 +925,17 @@ def fail_delivery_job(
             status_code=409,
         )
 
+    from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
     now = datetime.now(UTC)
     prev = job.status
     _cancel_pending_job_handovers(db, job_id=job.id, now=now)
+    stop_job_tracking_in_tx(
+        job,
+        now=now,
+        reason="JOB_FAILED",
+        clear_coordinates=True,
+    )
     job.status = DeliveryLegStatus.FAILED.value
     job.failed_at = now
     job.failure_reason = reason
@@ -958,8 +1027,19 @@ def admin_assign_or_offer_job(
         require_available=True,
     )
 
+    from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
     now = datetime.now(UTC)
     prev = job.status
+    prev_partner = job.assigned_partner_id
+    if prev_partner is not None:
+        stop_job_tracking_in_tx(
+            job,
+            now=now,
+            reason="JOB_REASSIGNED",
+            clear_coordinates=True,
+            revoked_partner_id=prev_partner,
+        )
     job.status = DeliveryLegStatus.OFFERED.value
     job.assigned_partner_id = None
     job.offered_to_partner_id = partner_user_id
@@ -1006,8 +1086,19 @@ def admin_release_job_to_pool(
             status_code=409,
         )
 
+    from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
     prev = job.status
-    _cancel_pending_job_handovers(db, job_id=job.id, now=datetime.now(UTC))
+    prev_partner = job.assigned_partner_id
+    now = datetime.now(UTC)
+    _cancel_pending_job_handovers(db, job_id=job.id, now=now)
+    stop_job_tracking_in_tx(
+        job,
+        now=now,
+        reason="JOB_RELEASED",
+        clear_coordinates=True,
+        revoked_partner_id=prev_partner,
+    )
     job.status = DeliveryLegStatus.PENDING_ASSIGNMENT.value
     job.assigned_partner_id = None
     job.offered_to_partner_id = None

@@ -16,8 +16,10 @@ import type {
   DeliveryPartnerSummary,
   HandoverType,
   HandoverVerificationSummary,
+  MapRuntimeConfig,
   RentalEvidence,
 } from "@anytime/shared-types";
+import { PartnerLiveGpsCard } from "../components/PartnerLiveGpsCard";
 
 type DeliveryTab = "AVAILABLE" | "MY_JOBS" | "PROFILE";
 
@@ -65,6 +67,7 @@ function DeliveryPartnerDashboard() {
   const [incidentPreviews, setIncidentPreviews] = useState<
     Record<string, string>
   >({});
+  const [mapConfig, setMapConfig] = useState<MapRuntimeConfig | null>(null);
 
   const [vehicleType, setVehicleType] = useState(
     user?.delivery_partner_profile?.vehicle_type ?? "",
@@ -175,6 +178,13 @@ function DeliveryPartnerDashboard() {
   useEffect(() => {
     void loadDeliveryData();
   }, [loadDeliveryData]);
+
+  useEffect(() => {
+    void client
+      .getMapConfig()
+      .then(setMapConfig)
+      .catch(() => null);
+  }, [client]);
 
   if (!user) return null;
 
@@ -479,6 +489,8 @@ function DeliveryPartnerDashboard() {
                     </p>
                   </div>
                 )}
+
+                <PartnerLiveGpsCard job={job} mapConfig={mapConfig} />
 
                 <div className="mt-4 flex flex-wrap items-end gap-3">
                   {job.status === "ACCEPTED" && (

@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Alert,
+  AnytimeMap,
   Badge,
   Button,
   Card,
   Input,
+  LocationSearchInput,
   useAuth,
+  type AnytimeMapMarker,
 } from "@anytime/design-system";
 import type {
   DeliveryQuote,
   FulfillmentMode,
   ItemSummary,
+  MapRuntimeConfig,
 } from "@anytime/shared-types";
 
 export interface DiscoveryPanelProps {
@@ -36,6 +40,13 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
   const [radiusKm, setRadiusKm] = useState("15");
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
+  const [viewMode, setViewMode] = useState<"SPLIT" | "MAP" | "LIST">("SPLIT");
+  const [mapConfig, setMapConfig] = useState<MapRuntimeConfig | null>(null);
+  const [userGps, setUserGps] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [geoNotice, setGeoNotice] = useState<string | null>(null);
 
   const [reqStartAt, setReqStartAt] = useState("");
   const [reqEndAt, setReqEndAt] = useState("");
@@ -99,6 +110,13 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
   useEffect(() => {
     void runSearch();
   }, [runSearch]);
+
+  useEffect(() => {
+    void client
+      .getMapConfig()
+      .then(setMapConfig)
+      .catch(() => null);
+  }, [client]);
 
   useEffect(() => {
     if (!selectedItem) return;
@@ -176,6 +194,45 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
       setReqSubmitting(false);
     }
   }
+
+  function handleUseBrowserLocation() {
+    setGeoNotice(null);
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoNotice("Browser geolocation is unavailable; enter coordinates or search an area.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextLat = Number(pos.coords.latitude.toFixed(6));
+        const nextLng = Number(pos.coords.longitude.toFixed(6));
+        setUserGps({ latitude: nextLat, longitude: nextLng });
+        setLat(String(nextLat));
+        setLng(String(nextLng));
+      },
+      (geoErr) => {
+        setGeoNotice(
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? "Location permission denied. You can still search by address or browse the map."
+            : "Could not read GPS location. Try area search or Bengaluru Center.",
+        );
+      },
+      { enableHighAccuracy: false, timeout: 8000 },
+    );
+  }
+
+  const discoveryMarkers: AnytimeMapMarker[] = items.map((item) => ({
+    id: item.id,
+    latitude: item.latitude,
+    longitude: item.longitude,
+    title: `${item.title} — ₹${(item.daily_rate_paise / 100).toFixed(0)}/day`,
+    subtitle: `${item.category} • ${item.neighborhood ?? item.city} (Approx. area)`,
+    badge: item.is_approximate_location ? "APPROX AREA" : "LISTING",
+    color: selectedItem?.id === item.id ? "#D99A36" : "#172B40",
+    onSelect: (markerId) => {
+      const found = items.find((i) => i.id === markerId);
+      if (found) setSelectedItem(found);
+    },
+  }));
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -256,7 +313,13 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
             value={endAt}
             onChange={(e) => setEndAt(e.target.value)}
           />
-          <div className="flex items-end gap-2 md:col-span-2">
+          <div className="flex flex-wrap items-end gap-2 md:col-span-2">
+            <Button
+              variant="outline"
+              onClick={handleUseBrowserLocation}
+            >
+              Use My Location
+            </Button>
             <Button
               variant="outline"
               onClick={() => {
@@ -276,6 +339,7 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                 setMaxDailyRupees("");
                 setLat("");
                 setLng("");
+                setUserGps(null);
                 setStartAt("");
                 setEndAt("");
               }}
@@ -283,7 +347,27 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
               Reset Filters
             </Button>
           </div>
+          <div className="md:col-span-4">
+            <LocationSearchInput
+              label="Search Discovery Area (OSM Nominatim)"
+              cityHint={city || undefined}
+              placeholder="Search neighborhood or city landmark..."
+              onSelectLocation={(match) => {
+                setLat(String(match.latitude));
+                setLng(String(match.longitude));
+                if (match.city) setCity(match.city);
+                setGeoNotice(
+                  `Centered search near ${match.display_name} (approx. radius ${radiusKm || 15} km).`,
+                );
+              }}
+            />
+          </div>
         </form>
+        {geoNotice && (
+          <Alert tone="info" className="mt-3">
+            {geoNotice}
+          </Alert>
+        )}
       </Card>
 
       {error && <Alert tone="error">{error}</Alert>}
@@ -408,12 +492,63 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                   reqReturnMode === "DELIVERY") && (
                   <>
                     <div className="md:col-span-2">
+                      <LocationSearchInput
+                        label="Search Delivery Address (Optional — OSM Nominatim)"
+                        cityHint={selectedItem.city}
+                        onSelectLocation={(match) => {
+                          setReqDeliveryAddress(match.display_name);
+                          setReqDeliveryLat(String(match.latitude));
+                          setReqDeliveryLng(String(match.longitude));
+                        }}
+                      />
+                    </div>
+                    <div className="md:col-span-2">
                       <Input
-                        label="Delivery Address"
+                        label="Delivery Address (Manual Entry Always Supported)"
                         value={reqDeliveryAddress}
                         onChange={(e) => setReqDeliveryAddress(e.target.value)}
                         placeholder="Street, neighborhood, landmark"
                         required
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <AnytimeMap
+                        tileUrl={mapConfig?.map_tile_url}
+                        attribution={mapConfig?.map_attribution}
+                        center={{
+                          latitude:
+                            Number(reqDeliveryLat) || selectedItem.latitude,
+                          longitude:
+                            Number(reqDeliveryLng) || selectedItem.longitude,
+                        }}
+                        markers={[
+                          {
+                            id: `${selectedItem.id}-approx`,
+                            latitude: selectedItem.latitude,
+                            longitude: selectedItem.longitude,
+                            title: selectedItem.title,
+                            subtitle: "Approximate item pickup area",
+                            badge: "APPROX ITEM AREA",
+                            color: "#172B40",
+                          },
+                        ]}
+                        selectedPin={
+                          reqDeliveryLat && reqDeliveryLng
+                            ? {
+                                latitude: Number(reqDeliveryLat),
+                                longitude: Number(reqDeliveryLng),
+                                label: reqDeliveryAddress || "Delivery Pin",
+                              }
+                            : null
+                        }
+                        onSelectLocation={({
+                          latitude: latVal,
+                          longitude: lngVal,
+                        }) => {
+                          setReqDeliveryLat(String(latVal));
+                          setReqDeliveryLng(String(lngVal));
+                        }}
+                        heightClassName="h-[230px]"
                       />
                     </div>
                     <Input
@@ -442,6 +577,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                           {(deliveryQuote.return_delivery_fee_paise / 100).toFixed(0)} •
                           Total Delivery: ₹
                           {(deliveryQuote.total_delivery_fee_paise / 100).toFixed(0)}
+                          {deliveryQuote.estimated_distance_km != null
+                            ? ` • Approx. ${deliveryQuote.estimated_distance_km} km straight-line (Haversine)`
+                            : ""}
                         </p>
                       </div>
                     )}
@@ -482,11 +620,52 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
           </p>
         </Card>
       ) : (
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
-            Showing {items.length} of {total} active rental items
-          </p>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
+              Showing {items.length} of {total} active rental items (approximate map areas until confirmed)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                variant={viewMode === "SPLIT" ? "primary" : "outline"}
+                onClick={() => setViewMode("SPLIT")}
+              >
+                Map & List
+              </Button>
+              <Button
+                variant={viewMode === "MAP" ? "primary" : "outline"}
+                onClick={() => setViewMode("MAP")}
+              >
+                Map View
+              </Button>
+              <Button
+                variant={viewMode === "LIST" ? "primary" : "outline"}
+                onClick={() => setViewMode("LIST")}
+              >
+                List View
+              </Button>
+            </div>
+          </div>
+
+          {viewMode !== "LIST" && (
+            <AnytimeMap
+              tileUrl={mapConfig?.map_tile_url}
+              attribution={mapConfig?.map_attribution}
+              markers={discoveryMarkers}
+              userLocation={
+                userGps
+                  ? {
+                      latitude: userGps.latitude,
+                      longitude: userGps.longitude,
+                      label: "Your Search Location",
+                    }
+                  : null
+              }
+            />
+          )}
+
+          {viewMode !== "MAP" && (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {items.map((item) => (
               <Card
                 key={item.id}
@@ -528,7 +707,8 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                 </div>
               </Card>
             ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

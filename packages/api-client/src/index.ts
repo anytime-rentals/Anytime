@@ -23,6 +23,7 @@ import type {
   DeliveryPricingConfig,
   DeliveryPricingMode,
   DeliveryQuote,
+  DeliveryTrackingState,
   Dispute,
   DisputeCategory,
   DisputeStatus,
@@ -31,6 +32,7 @@ import type {
   EvidencePresignResponse,
   EvidenceRequirementConfig,
   FulfillmentMode,
+  GeocodeResponse,
   HandoverCodeGenerateResponse,
   HandoverType,
   HandoverVerificationSummary,
@@ -43,12 +45,14 @@ import type {
   ItemSummary,
   ItemUpdateRequest,
   LoginRequest,
+  MapRuntimeConfig,
   MembershipPlan,
   MembershipPlanUpdateRequest,
   MembershipRoleScope,
   MyMembershipsResponse,
   NegotiationMessage,
   NegotiationSummary,
+  PartnerLocationUpdateRequest,
   RegisterRequest,
   RentalAgreement,
   RentalEvidence,
@@ -60,6 +64,7 @@ import type {
   RentalStatus,
   ReviewModerationStatus,
   ReviewReport,
+  RouteEstimate,
   SwitchRoleResponse,
   UpdateDeliveryPartnerProfileRequest,
   UpdateProfileRequest,
@@ -1072,6 +1077,68 @@ export class AnytimeApiClient {
     return this.request<AdminAuditLog[]>("/admin/audit-logs", {
       method: "GET",
     });
+  }
+
+  getMapConfig(): Promise<MapRuntimeConfig> {
+    return this.request<MapRuntimeConfig>("/location/config", {
+      method: "GET",
+    });
+  }
+
+  geocodeAddress(
+    query: string,
+    city?: string,
+    limit = 5,
+  ): Promise<GeocodeResponse> {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    if (city?.trim()) params.set("city", city.trim());
+    return this.request<GeocodeResponse>(`/location/geocode?${params.toString()}`, {
+      method: "GET",
+    });
+  }
+
+  getRouteEstimate(params: {
+    originLat: number;
+    originLng: number;
+    destLat: number;
+    destLng: number;
+  }): Promise<RouteEstimate> {
+    const query = new URLSearchParams({
+      origin_lat: String(params.originLat),
+      origin_lng: String(params.originLng),
+      dest_lat: String(params.destLat),
+      dest_lng: String(params.destLng),
+    });
+    return this.request<RouteEstimate>(`/location/route?${query.toString()}`, {
+      method: "GET",
+    });
+  }
+
+  getDeliveryJobTracking(jobId: string): Promise<DeliveryTrackingState> {
+    return this.request<DeliveryTrackingState>(
+      `/location/delivery-jobs/${jobId}/tracking`,
+      { method: "GET" },
+    );
+  }
+
+  sendDeliveryJobLocation(
+    jobId: string,
+    payload: PartnerLocationUpdateRequest,
+  ): Promise<DeliveryTrackingState> {
+    return this.request<DeliveryTrackingState>(
+      `/location/delivery-jobs/${jobId}/location`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  getDeliveryTrackingWebSocketUrl(jobId: string): string | null {
+    const token = this.getAuthToken?.();
+    if (!token) return null;
+    const wsBase = this.baseUrl.replace(/^http/, "ws");
+    return `${wsBase}/location/ws/delivery-jobs/${jobId}?token=${encodeURIComponent(token)}`;
   }
 }
 

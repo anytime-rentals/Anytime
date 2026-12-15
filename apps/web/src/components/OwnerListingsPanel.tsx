@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Alert,
+  AnytimeMap,
   Badge,
   Button,
   Card,
   Input,
+  LocationSearchInput,
   useAuth,
 } from "@anytime/design-system";
-import type { ItemSummary, MyMembershipsResponse } from "@anytime/shared-types";
+import type {
+  ItemSummary,
+  MapRuntimeConfig,
+  MyMembershipsResponse,
+} from "@anytime/shared-types";
 
 export function OwnerListingsPanel() {
   const { client } = useAuth();
@@ -29,8 +35,10 @@ export function OwnerListingsPanel() {
   const [depositRupees, setDepositRupees] = useState("1000");
   const [city, setCity] = useState("Bengaluru");
   const [neighborhood, setNeighborhood] = useState("");
+  const [pickupAddress, setPickupAddress] = useState("");
   const [latitude, setLatitude] = useState("12.9716");
   const [longitude, setLongitude] = useState("77.5946");
+  const [mapConfig, setMapConfig] = useState<MapRuntimeConfig | null>(null);
   const [deliveryPickup, setDeliveryPickup] = useState(false);
   const [deliveryReturn, setDeliveryReturn] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -61,7 +69,11 @@ export function OwnerListingsPanel() {
 
   useEffect(() => {
     void loadOwnerData();
-  }, [loadOwnerData]);
+    void client
+      .getMapConfig()
+      .then(setMapConfig)
+      .catch(() => null);
+  }, [client, loadOwnerData]);
 
   const ownerEntitlement = memberships?.entitlements_by_scope.OWNER;
   const maxActiveListings =
@@ -85,6 +97,7 @@ export function OwnerListingsPanel() {
         security_deposit_paise: Math.round(Number(depositRupees || "0") * 100),
         city,
         neighborhood: neighborhood || undefined,
+        pickup_address: pickupAddress.trim() || undefined,
         latitude: Number(latitude),
         longitude: Number(longitude),
         allows_self_pickup: true,
@@ -96,6 +109,7 @@ export function OwnerListingsPanel() {
       setTitle("");
       setConditionSummary("");
       setDescription("");
+      setPickupAddress("");
       await loadOwnerData();
     } catch (err) {
       setError(
@@ -220,23 +234,43 @@ export function OwnerListingsPanel() {
             value={neighborhood}
             onChange={(e) => setNeighborhood(e.target.value)}
           />
-          <div className="grid grid-cols-2 gap-2">
-            <Input
-              label="Latitude"
-              type="number"
-              step="any"
-              value={latitude}
-              onChange={(e) => setLatitude(e.target.value)}
-              required
+          <div className="md:col-span-2 space-y-3">
+            <LocationSearchInput
+              label="Search Pickup Location (Optional — OSM Nominatim)"
+              cityHint={city}
+              onSelectLocation={(match) => {
+                setLatitude(String(match.latitude));
+                setLongitude(String(match.longitude));
+                setPickupAddress(match.display_name);
+                if (match.city) setCity(match.city);
+                if (match.neighborhood) setNeighborhood(match.neighborhood);
+              }}
             />
             <Input
-              label="Longitude"
-              type="number"
-              step="any"
-              value={longitude}
-              onChange={(e) => setLongitude(e.target.value)}
-              required
+              label="Private Pickup Address (Hidden Until Rental Confirmed)"
+              value={pickupAddress}
+              onChange={(e) => setPickupAddress(e.target.value)}
+              placeholder="Street / apartment / landmark (shared only on confirmed pickup)"
             />
+            <AnytimeMap
+              tileUrl={mapConfig?.map_tile_url}
+              attribution={mapConfig?.map_attribution}
+              selectedPin={{
+                latitude: Number(latitude) || 12.9716,
+                longitude: Number(longitude) || 77.5946,
+                label: pickupAddress || "Listing Pickup Pin (Private)",
+              }}
+              onSelectLocation={({ latitude: latVal, longitude: lngVal }) => {
+                setLatitude(String(latVal));
+                setLongitude(String(lngVal));
+              }}
+              heightClassName="h-[260px]"
+            />
+            <p className="text-xs text-[#5C6873]">
+              Privacy protection: exact pickup coordinates and street address
+              stay private; public rental discovery displays an approximate area
+              marker only.
+            </p>
           </div>
           <div className="md:col-span-2">
             <Input

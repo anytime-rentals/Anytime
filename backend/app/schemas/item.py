@@ -68,6 +68,7 @@ class ItemCreateRequest(BaseModel):
     longitude: float = Field(ge=-180.0, le=180.0)
     city: str = Field(min_length=2, max_length=100)
     neighborhood: str | None = Field(default=None, max_length=100)
+    pickup_address: str | None = Field(default=None, max_length=500)
     allows_self_pickup: Literal[True] = True
     allows_delivery_pickup: bool = False
     allows_self_return: Literal[True] = True
@@ -90,6 +91,7 @@ class ItemUpdateRequest(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     city: str | None = Field(default=None, min_length=2, max_length=100)
     neighborhood: str | None = Field(default=None, max_length=100)
+    pickup_address: str | None = Field(default=None, max_length=500)
     allows_self_pickup: Literal[True] | None = None
     allows_delivery_pickup: bool | None = None
     allows_self_return: Literal[True] | None = None
@@ -124,6 +126,9 @@ class ItemOut(BaseModel):
     longitude: float
     city: str
     neighborhood: str | None = None
+    # Populated strictly for owner/own-item management; always None in public discovery.
+    pickup_address: str | None = None
+    is_approximate_location: bool = True
     allows_self_pickup: bool
     allows_delivery_pickup: bool
     allows_self_return: bool

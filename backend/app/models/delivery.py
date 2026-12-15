@@ -100,7 +100,25 @@ class DeliveryJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     origin_address: Mapped[str] = mapped_column(String(500), nullable=False)
     destination_address: Mapped[str] = mapped_column(String(500), nullable=False)
+    origin_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    origin_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    destination_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    destination_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     estimated_distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    last_partner_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_partner_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_location_accuracy_meters: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_location_recorded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_location_received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    tracking_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    tracking_stopped_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     delivery_fee_paise: Mapped[int] = mapped_column(Integer, nullable=False)

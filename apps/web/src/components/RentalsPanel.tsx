@@ -14,10 +14,12 @@ import type {
   DeliveryJob,
   HandoverType,
   HandoverVerificationSummary,
+  MapRuntimeConfig,
   RentalAgreement,
   RentalPassTokenResponse,
 } from "@anytime/shared-types";
 import { EvidenceDisputesPanel } from "./EvidenceDisputesPanel";
+import { LiveDeliveryTrackingCard } from "./LiveDeliveryTrackingCard";
 
 export interface RentalsPanelProps {
   initialRentalId?: string | null;
@@ -46,6 +48,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     {},
   );
   const [deliveryJobs, setDeliveryJobs] = useState<DeliveryJob[]>([]);
+  const [mapConfig, setMapConfig] = useState<MapRuntimeConfig | null>(null);
   const [complaintInputs, setComplaintInputs] = useState<Record<string, string>>(
     {},
   );
@@ -137,6 +140,13 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     void loadDeliveryJobs();
     void loadHandovers();
   }, [loadDeliveryJobs, loadHandovers]);
+
+  useEffect(() => {
+    void client
+      .getMapConfig()
+      .then(setMapConfig)
+      .catch(() => null);
+  }, [client]);
 
   if (!user) return null;
 
@@ -509,6 +519,11 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                             Failure Note: {job.failure_reason}
                           </p>
                         )}
+                        <LiveDeliveryTrackingCard
+                          job={job}
+                          tileUrl={mapConfig?.map_tile_url}
+                          attribution={mapConfig?.map_attribution}
+                        />
                         {isSender && job.status === "PARTNER_TO_PICKUP" && (
                           <div className="mt-3">
                             <HandoverVerificationCard

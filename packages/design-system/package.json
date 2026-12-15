@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@anytime/api-client": "*",
-    "@anytime/shared-types": "*"
+    "@anytime/shared-types": "*",
+    "maplibre-gl": "^6.22.0"
   },
   "peerDependencies": {
     "react": ">=18.0.0"

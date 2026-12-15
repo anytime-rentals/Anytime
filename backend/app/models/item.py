@@ -48,6 +48,8 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     city: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     neighborhood: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Kept strictly private to owner & confirmed rental participants/assigned active couriers.
+    pickup_address: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     # Self-pickup and self-return are permanently available by product invariant.
     allows_self_pickup: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

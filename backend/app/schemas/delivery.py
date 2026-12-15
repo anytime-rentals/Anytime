@@ -112,10 +112,16 @@ class DeliveryJobOut(BaseModel):
     service_area: str
     origin_neighborhood: str | None = None
     destination_neighborhood: str | None = None
-    # Exact addresses are only populated for the assigned active partner or Admin.
+    # Exact addresses & coordinates are only populated for active assigned partner,
+    # rental participants, or Admin.
     origin_address: str | None = None
     destination_address: str | None = None
+    origin_latitude: float | None = None
+    origin_longitude: float | None = None
+    destination_latitude: float | None = None
+    destination_longitude: float | None = None
     estimated_distance_km: float | None = None
+    tracking_active: bool = False
     currency: str
     delivery_fee_paise: int
     pricing_rule_code: str

@@ -388,6 +388,8 @@ export interface ItemSummary {
   longitude: number;
   city: string;
   neighborhood?: string | null;
+  pickup_address?: string | null;
+  is_approximate_location?: boolean;
   allows_self_pickup: boolean;
   allows_delivery_pickup: boolean;
   allows_self_return: boolean;
@@ -414,6 +416,7 @@ export interface ItemCreateRequest {
   longitude: number;
   city: string;
   neighborhood?: string;
+  pickup_address?: string;
   allows_self_pickup?: true;
   allows_delivery_pickup?: boolean;
   allows_self_return?: true;
@@ -436,6 +439,7 @@ export interface ItemUpdateRequest {
   security_deposit_paise?: number;
   city?: string;
   neighborhood?: string;
+  pickup_address?: string;
   allows_delivery_pickup?: boolean;
   allows_delivery_return?: boolean;
   is_active?: boolean;
@@ -725,7 +729,12 @@ export interface DeliveryJob {
   destination_neighborhood?: string | null;
   origin_address?: string | null;
   destination_address?: string | null;
+  origin_latitude?: number | null;
+  origin_longitude?: number | null;
+  destination_latitude?: number | null;
+  destination_longitude?: number | null;
   estimated_distance_km?: number | null;
+  tracking_active?: boolean;
   currency: string;
   delivery_fee_paise: number;
   pricing_rule_code: string;
@@ -965,6 +974,84 @@ export interface AdminAuditLog {
   entity_id: string;
   metadata: Record<string, unknown>;
   created_at: string;
+}
+
+export interface MapRuntimeConfig {
+  map_tile_url: string;
+  map_attribution: string;
+  geocoding_provider: string;
+  geocoding_enabled: boolean;
+  routing_provider: string;
+  tracking_stale_after_seconds: number;
+  tracking_min_interval_seconds: number;
+  tracking_min_distance_meters: number;
+}
+
+export interface GeocodeResult {
+  display_name: string;
+  latitude: number;
+  longitude: number;
+  city?: string | null;
+  neighborhood?: string | null;
+  provider: string;
+}
+
+export interface GeocodeResponse {
+  query: string;
+  cached: boolean;
+  attribution: string;
+  results: GeocodeResult[];
+}
+
+export interface RoutePoint {
+  latitude: number;
+  longitude: number;
+  label?: string | null;
+}
+
+export interface RouteEstimate {
+  provider: string;
+  is_approximate: boolean;
+  eta_available: boolean;
+  distance_km: number;
+  distance_label: string;
+  geometry: Array<[number, number]>;
+}
+
+export interface PartnerLocationUpdateRequest {
+  latitude: number;
+  longitude: number;
+  accuracy_meters?: number | null;
+  recorded_at: string;
+}
+
+export interface PartnerLocation {
+  latitude: number;
+  longitude: number;
+  accuracy_meters?: number | null;
+  recorded_at: string;
+  received_at: string;
+}
+
+export interface DeliveryTrackingState {
+  job_id: string;
+  job_code: string;
+  rental_id: string;
+  rental_code: string;
+  leg_type: DeliveryLegType;
+  status: DeliveryLegStatus;
+  tracking_active: boolean;
+  tracking_allowed: boolean;
+  is_stale: boolean;
+  stale_after_seconds: number;
+  throttled: boolean;
+  stopped_at?: string | null;
+  origin?: RoutePoint | null;
+  destination?: RoutePoint | null;
+  partner_location?: PartnerLocation | null;
+  route_estimate?: RouteEstimate | null;
+  viewer_role: "PARTICIPANT" | "PARTNER" | "ADMIN";
+  map_attribution: string;
 }
 
 export interface HealthResponse {

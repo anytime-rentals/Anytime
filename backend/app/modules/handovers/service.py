@@ -776,8 +776,16 @@ def verify_handover_code(
         )
     elif payload.handover_type == HandoverType.DELIVERY_PICKUP_DROPOFF:
         assert job is not None
+        from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
         job.status = DeliveryLegStatus.DELIVERED.value
         job.completed_at = now
+        stop_job_tracking_in_tx(
+            job,
+            now=now,
+            reason="DELIVERY_COMPLETED",
+            clear_coordinates=True,
+        )
         rental.status = RentalStatus.ACTIVE.value
         rental.pickup_verified_at = now
         _record_handover_audit(
@@ -823,8 +831,16 @@ def verify_handover_code(
         )
     elif payload.handover_type == HandoverType.DELIVERY_RETURN_DROPOFF:
         assert job is not None
+        from app.modules.location.tracking_service import stop_job_tracking_in_tx
+
         job.status = DeliveryLegStatus.RETURNED_TO_ORIGIN.value
         job.completed_at = now
+        stop_job_tracking_in_tx(
+            job,
+            now=now,
+            reason="RETURN_COMPLETED",
+            clear_coordinates=True,
+        )
         rental.status = RentalStatus.RETURNED.value
         rental.return_verified_at = now
         _record_handover_audit(

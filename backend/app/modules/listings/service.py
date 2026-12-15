@@ -1,3 +1,4 @@
+import hashlib
 import math
 from datetime import datetime
 from uuid import UUID
@@ -65,9 +66,36 @@ def serialize_block(block: ItemAvailabilityBlock) -> AvailabilityBlockOut:
     )
 
 
-def serialize_item(item: Item, *, distance_km: float | None = None) -> ItemOut:
-    """Serialize Item ORM instance with owner, media, and availability blocks."""
+def approximate_coordinates(
+    item_id: UUID, latitude: float, longitude: float
+) -> tuple[float, float]:
+    """Return a deterministic ~350-500m privacy-preserving area pin for public discovery."""
+    digest = hashlib.sha256(item_id.bytes).digest()
+    angle = (int.from_bytes(digest[:4], "big") / 0xFFFFFFFF) * 2.0 * math.pi
+    radius_deg = 0.003 + (int.from_bytes(digest[4:8], "big") / 0xFFFFFFFF) * 0.0015
+    approx_lat = max(-89.9, min(89.9, latitude + math.sin(angle) * radius_deg))
+    cos_lat = max(0.2, math.cos(math.radians(latitude)))
+    approx_lng = max(
+        -179.9, min(179.9, longitude + (math.cos(angle) * radius_deg) / cos_lat)
+    )
+    return round(approx_lat, 5), round(approx_lng, 5)
+
+
+def serialize_item(
+    item: Item,
+    *,
+    distance_km: float | None = None,
+    include_exact_location: bool = False,
+) -> ItemOut:
+    """Serialize Item ORM instance; mask exact address/coords in public discovery."""
     owner_profile = item.owner.profile if item.owner else None
+    if include_exact_location:
+        lat, lng = item.latitude, item.longitude
+        pickup_addr = item.pickup_address
+    else:
+        lat, lng = approximate_coordinates(item.id, item.latitude, item.longitude)
+        pickup_addr = None
+
     return ItemOut(
         id=item.id,
         owner_id=item.owner_id,
@@ -85,10 +113,12 @@ def serialize_item(item: Item, *, distance_km: float | None = None) -> ItemOut:
         daily_rate_paise=item.daily_rate_paise,
         weekly_rate_paise=item.weekly_rate_paise,
         security_deposit_paise=item.security_deposit_paise,
-        latitude=item.latitude,
-        longitude=item.longitude,
+        latitude=lat,
+        longitude=lng,
         city=item.city,
         neighborhood=item.neighborhood,
+        pickup_address=pickup_addr,
+        is_approximate_location=not include_exact_location,
         allows_self_pickup=item.allows_self_pickup,
         allows_delivery_pickup=item.allows_delivery_pickup,
         allows_self_return=item.allows_self_return,
@@ -174,6 +204,7 @@ def create_item(db: Session, *, owner_id: UUID, payload: ItemCreateRequest) -> I
         longitude=payload.longitude,
         city=payload.city.strip(),
         neighborhood=payload.neighborhood.strip() if payload.neighborhood else None,
+        pickup_address=payload.pickup_address.strip() if payload.pickup_address else None,
         allows_self_pickup=True,
         allows_delivery_pickup=payload.allows_delivery_pickup,
         allows_self_return=True,
@@ -195,7 +226,7 @@ def create_item(db: Session, *, owner_id: UUID, payload: ItemCreateRequest) -> I
         )
 
     db.commit()
-    return serialize_item(_load_item_or_404(db, item.id))
+    return serialize_item(_load_item_or_404(db, item.id), include_exact_location=True)
 
 
 def list_owner_items(db: Session, *, owner_id: UUID) -> list[ItemOut]:
@@ -212,7 +243,7 @@ def list_owner_items(db: Session, *, owner_id: UUID) -> list[ItemOut]:
             .order_by(Item.created_at.desc())
         ).all()
     )
-    return [serialize_item(item) for item in items]
+    return [serialize_item(item, include_exact_location=True) for item in items]
 
 
 def get_item_detail(db: Session, *, item_id: UUID) -> ItemOut:
@@ -247,6 +278,7 @@ def update_item(
         "longitude",
         "city",
         "neighborhood",
+        "pickup_address",
         "allows_delivery_pickup",
         "allows_delivery_return",
         "is_active",
@@ -260,7 +292,7 @@ def update_item(
     item.allows_self_return = True
 
     db.commit()
-    return serialize_item(_load_item_or_404(db, item.id))
+    return serialize_item(_load_item_or_404(db, item.id), include_exact_location=True)
 
 
 def add_item_media(

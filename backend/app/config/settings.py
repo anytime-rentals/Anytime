@@ -63,6 +63,18 @@ class Settings(BaseSettings):
     evidence_upload_rate_limit_per_minute: int = 20
     dispute_create_rate_limit_per_hour: int = 10
 
+    map_tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    map_attribution: str = "© OpenStreetMap contributors"
+    geocoding_provider: str = "nominatim"
+    nominatim_base_url: str = "https://nominatim.openstreetmap.org"
+    nominatim_user_agent: str = "AnytimeMarketplace/0.1 (rental-platform@anytime.local)"
+    nominatim_min_interval_seconds: float = 1.0
+    nominatim_cache_ttl_seconds: int = 3600
+    routing_provider: str = "haversine"
+    tracking_stale_after_seconds: int = 90
+    tracking_min_interval_seconds: int = 5
+    tracking_min_distance_meters: float = 10.0
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
