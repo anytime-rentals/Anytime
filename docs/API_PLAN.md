@@ -47,12 +47,14 @@
 - `GET /api/v1/admin/membership-plans`, `POST /api/v1/admin/membership-plans`, `PATCH /api/v1/admin/membership-plans/{plan_id}` — Configure DB plans/prices (`ADMIN` role required).
 - `PATCH /api/v1/admin/delivery-partners/{user_id}/status` — Approve or suspend delivery partners (`ADMIN` role required).
 
-### M2 — Rental-Only Items & Nearby Discovery
-- `POST /api/v1/items` — Create rental listing (enforces self-pickup & self-return always enabled; optional delivery toggles).
-- `GET /api/v1/items` — Discover nearby items (`lat`, `lng`, `radius_km`, `city`, `category`, `start_at`, `end_at`).
-- `GET /api/v1/items/{item_id}` — Item details, rental rates, fulfillment options, availability blocks.
-- `PATCH /api/v1/items/{item_id}` — Owner updates pricing, availability, or optional delivery flags.
-- `POST /api/v1/items/{item_id}/media` — Attach uploaded item media metadata.
+### M2 — Rental-Only Items & Nearby Discovery (Implemented)
+- `POST /api/v1/items` — Create rental listing (`OWNER` role required; enforces active listing cap from DB membership plan and permanent `allows_self_pickup=true` / `allows_self_return=true`).
+- `GET /api/v1/items` — Discover nearby active items (`q`, `city`, `category`, `min_daily_rate_paise`, `max_daily_rate_paise`, `delivery_pickup_only`, `delivery_return_only`, `lat`, `lng`, `radius_km`, `start_at`, `end_at`, `limit`, `offset`) with Haversine `distance_km` sorting and availability window filtering.
+- `GET /api/v1/items/mine` — List owner's active and paused rental listings.
+- `GET /api/v1/items/{item_id}` — Detailed item view, media, fulfillment options, and availability blocks.
+- `PATCH /api/v1/items/{item_id}` — Owner updates pricing, location, active status (re-checking listing cap), or independent optional delivery toggles.
+- `POST /api/v1/items/{item_id}/media` & `DELETE /api/v1/items/{item_id}/media/{media_id}` — Attach or remove item media metadata.
+- `POST /api/v1/items/{item_id}/availability-blocks` & `DELETE /api/v1/items/{item_id}/availability-blocks/{block_id}` — Add non-overlapping `OWNER_BLOCK` windows or remove owner blocks.
 
 ### M3 — Negotiations, Rental ID, Rental Pass & OTP Lifecycle
 - `POST /api/v1/negotiations` — Renter initiates negotiation with proposed dates & independent `pickup_mode` / `return_mode`.

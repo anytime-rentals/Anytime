@@ -16,6 +16,17 @@ from app.schemas.auth import (
     UserSummaryOut,
 )
 from app.schemas.common import ApiErrorPayload, ApiResponse, HealthResponse
+from app.schemas.item import (
+    AvailabilityBlockCreateRequest,
+    AvailabilityBlockOut,
+    ItemCreateRequest,
+    ItemDiscoveryResponse,
+    ItemMediaCreateRequest,
+    ItemMediaOut,
+    ItemOut,
+    ItemOwnerOut,
+    ItemUpdateRequest,
+)
 from app.schemas.membership import (
     AdminOverviewOut,
     AdminUserOut,
@@ -35,10 +46,19 @@ __all__ = [
     "ApiErrorPayload",
     "ApiResponse",
     "AuthResponse",
+    "AvailabilityBlockCreateRequest",
+    "AvailabilityBlockOut",
     "DeliveryPartnerApprovalRequest",
     "DeliveryPartnerProfileOut",
     "DeliveryPartnerProfileUpdateRequest",
     "HealthResponse",
+    "ItemCreateRequest",
+    "ItemDiscoveryResponse",
+    "ItemMediaCreateRequest",
+    "ItemMediaOut",
+    "ItemOut",
+    "ItemOwnerOut",
+    "ItemUpdateRequest",
     "LoginRequest",
     "LogoutRequest",
     "MembershipPlanCreateRequest",

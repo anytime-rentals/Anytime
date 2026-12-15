@@ -14,14 +14,16 @@ import type {
   MembershipPlan,
   MyMembershipsResponse,
 } from "@anytime/shared-types";
+import { DiscoveryPanel } from "@/components/DiscoveryPanel";
+import { OwnerListingsPanel } from "@/components/OwnerListingsPanel";
 
-type WebTab = "WORKSPACE" | "PROFILE" | "MEMBERSHIPS";
+type WebTab = "DISCOVERY" | "MY_LISTINGS" | "PROFILE" | "MEMBERSHIPS";
 
 export default function WebWorkspacePage() {
   return (
     <ProtectedAuthShell
       appName="Owner & Renter"
-      roleLabel="M1 Identity"
+      roleLabel="Marketplace"
       allowedRoles={["OWNER", "RENTER"]}
       allowRegistration
       registrationType="STANDARD"
@@ -33,8 +35,10 @@ export default function WebWorkspacePage() {
 }
 
 function WebDashboard() {
-  const { user, client, updateProfile, switchRole } = useAuth();
-  const [tab, setTab] = useState<WebTab>("WORKSPACE");
+  const { user, client, updateProfile } = useAuth();
+  const [tab, setTab] = useState<WebTab>(
+    user?.active_role === "OWNER" ? "MY_LISTINGS" : "DISCOVERY",
+  );
 
   const [fullName, setFullName] = useState(user?.profile.full_name ?? "");
   const [city, setCity] = useState(user?.profile.city ?? "");
@@ -62,6 +66,19 @@ function WebDashboard() {
     setBio(user.profile.bio ?? "");
   }, [user]);
 
+  useEffect(() => {
+    if (!user) return;
+    setTab((prev) => {
+      if (prev === "DISCOVERY" && user.active_role === "OWNER") {
+        return "MY_LISTINGS";
+      }
+      if (prev === "MY_LISTINGS" && user.active_role === "RENTER") {
+        return "DISCOVERY";
+      }
+      return prev;
+    });
+  }, [user?.active_role, user]);
+
   const loadMembershipData = useCallback(async () => {
     setMembershipLoading(true);
     setMembershipError(null);
@@ -88,8 +105,6 @@ function WebDashboard() {
   }, [tab, loadMembershipData]);
 
   if (!user) return null;
-
-  const isOwnerMode = user.active_role === "OWNER";
 
   async function handleSaveProfile(event: FormEvent) {
     event.preventDefault();
@@ -133,10 +148,16 @@ function WebDashboard() {
     <div className="space-y-6">
       <nav className="flex flex-wrap items-center gap-2 border-b border-[#DCE1E5] pb-4">
         <Button
-          variant={tab === "WORKSPACE" ? "primary" : "outline"}
-          onClick={() => setTab("WORKSPACE")}
+          variant={tab === "DISCOVERY" ? "primary" : "outline"}
+          onClick={() => setTab("DISCOVERY")}
         >
-          {isOwnerMode ? "Owner Workspace" : "Renter Workspace"}
+          Explore Rentals
+        </Button>
+        <Button
+          variant={tab === "MY_LISTINGS" ? "primary" : "outline"}
+          onClick={() => setTab("MY_LISTINGS")}
+        >
+          My Listings (Owner)
         </Button>
         <Button
           variant={tab === "PROFILE" ? "primary" : "outline"}
@@ -152,52 +173,8 @@ function WebDashboard() {
         </Button>
       </nav>
 
-      {tab === "WORKSPACE" && (
-        <div className="grid gap-6 md:grid-cols-2">
-          <Card
-            title={isOwnerMode ? "Owner Mode Active" : "Renter Mode Active"}
-            subtitle={`Unified account: ${user.email}`}
-          >
-            <p className="text-sm leading-relaxed text-[#252B32]">
-              {isOwnerMode
-                ? "You are operating in Owner mode. In M2–M3, you will list rental-only items, set rates, negotiate terms, and verify handover/return OTPs."
-                : "You are operating in Renter mode. In M2–M3, you will discover nearby items, choose independent pickup/return preferences, and carry your Rental Pass."}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {user.roles.map((r) => (
-                <Badge
-                  key={r}
-                  tone={r === user.active_role ? "accent" : "neutral"}
-                >
-                  {r}
-                </Badge>
-              ))}
-            </div>
-            <div className="mt-5">
-              <Button
-                variant="outline"
-                onClick={() =>
-                  void switchRole(isOwnerMode ? "RENTER" : "OWNER")
-                }
-              >
-                Switch to {isOwnerMode ? "Renter" : "Owner"} Role
-              </Button>
-            </div>
-          </Card>
-
-          <Card
-            title="Account & Fulfillment Invariants"
-            subtitle="Verified single-account identity"
-          >
-            <ul className="space-y-2 text-sm text-[#34495E]">
-              <li>Account ID: {user.id}</li>
-              <li>Full Name: {user.profile.full_name}</li>
-              <li>City: {user.profile.city ?? "Not set"}</li>
-              <li>Self-pickup & self-return remain permanently available</li>
-            </ul>
-          </Card>
-        </div>
-      )}
+      {tab === "DISCOVERY" && <DiscoveryPanel />}
+      {tab === "MY_LISTINGS" && <OwnerListingsPanel />}
 
       {tab === "PROFILE" && (
         <Card

@@ -111,3 +111,17 @@ class SubscriptionStatus(StrEnum):
     ACTIVE = "ACTIVE"
     CANCELLED = "CANCELLED"
     EXPIRED = "EXPIRED"
+
+
+class ItemMediaType(StrEnum):
+    """Supported media types for rental listings."""
+
+    IMAGE = "IMAGE"
+    VIDEO = "VIDEO"
+
+
+class AvailabilityBlockReason(StrEnum):
+    """Reasons an item time window is unavailable for new rentals."""
+
+    OWNER_BLOCK = "OWNER_BLOCK"
+    CONFIRMED_RENTAL = "CONFIRMED_RENTAL"

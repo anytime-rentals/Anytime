@@ -3,9 +3,16 @@ import type {
   AdminUserSummary,
   ApiErrorPayload,
   AuthResponse,
+  AvailabilityBlock,
+  AvailabilityBlockCreateRequest,
   DeliveryApprovalStatus,
   DeliveryPartnerProfile,
   HealthResponse,
+  ItemCreateRequest,
+  ItemDiscoveryParams,
+  ItemDiscoveryResponse,
+  ItemSummary,
+  ItemUpdateRequest,
   LoginRequest,
   MembershipPlan,
   MembershipPlanUpdateRequest,
@@ -263,6 +270,64 @@ export class AnytimeApiClient {
         method: "PATCH",
         body: JSON.stringify({ approval_status: approvalStatus }),
       },
+    );
+  }
+
+  discoverItems(
+    params: ItemDiscoveryParams = {},
+  ): Promise<ItemDiscoveryResponse> {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") {
+        query.set(key, String(value));
+      }
+    });
+    const qs = query.toString();
+    return this.request<ItemDiscoveryResponse>(
+      `/items${qs ? `?${qs}` : ""}`,
+      { method: "GET" },
+    );
+  }
+
+  getMyItems(): Promise<ItemSummary[]> {
+    return this.request<ItemSummary[]>("/items/mine", { method: "GET" });
+  }
+
+  getItem(itemId: string): Promise<ItemSummary> {
+    return this.request<ItemSummary>(`/items/${itemId}`, { method: "GET" });
+  }
+
+  createItem(payload: ItemCreateRequest): Promise<ItemSummary> {
+    return this.request<ItemSummary>("/items", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateItem(itemId: string, payload: ItemUpdateRequest): Promise<ItemSummary> {
+    return this.request<ItemSummary>(`/items/${itemId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  addAvailabilityBlock(
+    itemId: string,
+    payload: AvailabilityBlockCreateRequest,
+  ): Promise<AvailabilityBlock> {
+    return this.request<AvailabilityBlock>(
+      `/items/${itemId}/availability-blocks`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  deleteAvailabilityBlock(itemId: string, blockId: string): Promise<void> {
+    return this.request<void>(
+      `/items/${itemId}/availability-blocks/${blockId}`,
+      { method: "DELETE" },
     );
   }
 }

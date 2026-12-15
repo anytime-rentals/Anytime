@@ -1,11 +1,11 @@
 # TASK TRACKER — ANYTIME
 
 Last Updated: 2026-12-15  
-Current Milestone: **M1 — Core Identity, RBAC & Membership Foundation (Completed)**
+Current Milestone: **M2 — Rental-Only Catalog, Availability & Nearby Discovery (Completed)**
 
 ---
 
-## Completed Tasks (M0–M1)
+## Completed Tasks (M0–M2)
 
 | ID | Task | Area | Notes |
 | --- | --- | --- | --- |
@@ -22,15 +22,15 @@ Current Milestone: **M1 — Core Identity, RBAC & Membership Foundation (Complet
 | M1-02 | Auth, session revocation, password reset, unified Owner/Renter role switching & Admin RBAC | Backend / API | JWT + Argon2 + `auth_sessions` + CLI admin bootstrap |
 | M1-03 | Configurable membership plan retrieval, subscription activation, expiry & entitlements | Backend / API | DB-backed plans & runtime entitlement resolution |
 | M1-04 | Shared `AuthProvider`, `ProtectedAuthShell`, and auth flows across `web`, `delivery`, `admin` | Packages / Frontend | Login, registration, protected routes, role switch, logout |
+| M2-01 | Rental-only `items`, `item_media`, `item_availability_blocks` models, Alembic `20261215_0002`, & APIs | Backend / DB | Enforces self-fulfillment invariants, geo search, availability overlap & DB plan listing limits |
+| M2-02 | Nearby discovery, owner listing creation, pause/activate & date blocking UI in `apps/web` | Packages / Frontend | Wired via `@anytime/shared-types` and `@anytime/api-client` |
 
 ---
 
-## Pending Tasks (M2–M6)
+## Pending Tasks (M3–M6)
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M2-01 | Rental-only `items`, `item_media`, `item_availability_blocks` schema & APIs | M2 | Pending |
-| M2-02 | Nearby discovery & owner listing UI in `apps/web` | M2 | Pending |
 | M3-01 | Negotiation, `rentals` (Rental ID + Rental Pass), and `rental_otps` | M3 | Pending |
 | M3-02 | Independent pickup/return mode selection & self-handover/return UI | M3 | Pending |
 | M4-01 | Optional `delivery_legs` APIs & `apps/delivery` partner console | M4 | Pending |
@@ -41,6 +41,6 @@ Current Milestone: **M1 — Core Identity, RBAC & Membership Foundation (Complet
 
 ## Blocked / Open Decisions
 
-- None in M1.
-- Verified `alembic upgrade head` against PostgreSQL 16 (`anytime-postgres`) with all 6 default configurable membership plans seeded.
-- Live payment gateway integration for paid membership tiers is intentionally deferred from M1 per specification.
+- None in M2.
+- Verified `alembic upgrade head` (`20261215_0002`) against live PostgreSQL 16 (`anytime-postgres` on port `5433`).
+- Live payment gateway integration for paid membership tiers remains deferred per roadmap.

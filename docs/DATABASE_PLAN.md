@@ -31,18 +31,18 @@
 - **`user_memberships`**
   - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `plan_id` (FK `membership_plans.id`), `role_scope` (`OWNER | RENTER`), `status` (`ACTIVE | CANCELLED | EXPIRED`), `starts_at`, `ends_at`, `cancelled_at`
 
-### Rental-Only Inventory
+### Rental-Only Inventory (Implemented in M2)
 - **`items`**
-  - `id` (UUID PK), `owner_id` (FK `users.id`), `title`, `description`, `category`, `condition_summary`
-  - `daily_rate_cents`, `weekly_rate_cents` (nullable), `security_deposit_cents`
-  - `latitude`, `longitude`, `city`, `neighborhood`
-  - `allows_self_pickup` (bool, **always `true`**, enforced via check constraint), `allows_delivery_pickup` (bool)
-  - `allows_self_return` (bool, **always `true`**, enforced via check constraint), `allows_delivery_return` (bool)
-  - `is_active`
+  - `id` (UUID PK), `owner_id` (FK `users.id`, indexed), `title`, `description`, `category` (indexed), `condition_summary`
+  - `currency` (`INR`), `hourly_rate_paise` (nullable), `daily_rate_paise` (`> 0`), `weekly_rate_paise` (nullable), `security_deposit_paise` (`>= 0`)
+  - `latitude`, `longitude`, `city` (indexed), `neighborhood`
+  - `allows_self_pickup` (bool, **always `true`**, DB check constraint), `allows_delivery_pickup` (bool)
+  - `allows_self_return` (bool, **always `true`**, DB check constraint), `allows_delivery_return` (bool)
+  - `is_active` (indexed)
 - **`item_media`**
-  - `id` (UUID PK), `item_id` (FK `items.id`), `object_key`, `media_type` (`IMAGE | VIDEO`), `sort_order`
+  - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `media_url`, `object_key`, `media_type` (`IMAGE | VIDEO`), `sort_order`
 - **`item_availability_blocks`**
-  - `id` (UUID PK), `item_id` (FK `items.id`), `starts_at`, `ends_at`, `reason` (`OWNER_BLOCK | CONFIRMED_RENTAL`), `rental_id` (nullable FK)
+  - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `starts_at`, `ends_at` (`ends_at > starts_at` check constraint), `reason` (`OWNER_BLOCK | CONFIRMED_RENTAL`), `notes`
 
 ### Negotiation & Rentals
 - **`rental_negotiations`**

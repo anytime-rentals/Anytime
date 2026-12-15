@@ -433,6 +433,9 @@ def test_alembic_upgrade_and_downgrade_migrations(
             "password_reset_tokens",
             "membership_plans",
             "user_memberships",
+            "items",
+            "item_media",
+            "item_availability_blocks",
         }.issubset(tables)
 
         with Session(engine) as session:
@@ -444,6 +447,7 @@ def test_alembic_upgrade_and_downgrade_migrations(
         tables_after = set(inspect(engine_after).get_table_names())
         assert "users" not in tables_after
         assert "membership_plans" not in tables_after
+        assert "items" not in tables_after
         engine_after.dispose()
     finally:
         get_settings.cache_clear()

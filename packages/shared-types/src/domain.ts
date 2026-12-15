@@ -39,6 +39,10 @@ export type ConditionStage = "PRE_HANDOVER" | "POST_RETURN";
 
 export type DisputeStatus = "OPEN" | "UNDER_REVIEW" | "RESOLVED" | "CLOSED";
 
+export type ItemMediaType = "IMAGE" | "VIDEO";
+
+export type AvailabilityBlockReason = "OWNER_BLOCK" | "CONFIRMED_RENTAL";
+
 export type MembershipRoleScope = "OWNER" | "RENTER";
 
 export type MembershipPlanTier = "FREE" | "BASIC" | "PLUS" | "PRO";
@@ -189,6 +193,128 @@ export interface AdminUserSummary {
   is_verified: boolean;
   delivery_approval_status?: DeliveryApprovalStatus | null;
   created_at: string;
+}
+
+export interface ItemMedia {
+  id: string;
+  item_id: string;
+  media_url: string;
+  object_key?: string | null;
+  media_type: ItemMediaType;
+  sort_order: number;
+}
+
+export interface AvailabilityBlock {
+  id: string;
+  item_id: string;
+  starts_at: string;
+  ends_at: string;
+  reason: AvailabilityBlockReason;
+  notes?: string | null;
+}
+
+export interface ItemOwnerSummary {
+  id: string;
+  full_name: string;
+  city?: string | null;
+}
+
+export interface ItemSummary {
+  id: string;
+  owner_id: string;
+  owner: ItemOwnerSummary;
+  title: string;
+  description: string;
+  category: string;
+  condition_summary: string;
+  currency: string;
+  hourly_rate_paise?: number | null;
+  daily_rate_paise: number;
+  weekly_rate_paise?: number | null;
+  security_deposit_paise: number;
+  latitude: number;
+  longitude: number;
+  city: string;
+  neighborhood?: string | null;
+  allows_self_pickup: boolean;
+  allows_delivery_pickup: boolean;
+  allows_self_return: boolean;
+  allows_delivery_return: boolean;
+  is_active: boolean;
+  distance_km?: number | null;
+  media: ItemMedia[];
+  availability_blocks: AvailabilityBlock[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ItemCreateRequest {
+  title: string;
+  description: string;
+  category: string;
+  condition_summary: string;
+  currency?: string;
+  hourly_rate_paise?: number;
+  daily_rate_paise: number;
+  weekly_rate_paise?: number;
+  security_deposit_paise?: number;
+  latitude: number;
+  longitude: number;
+  city: string;
+  neighborhood?: string;
+  allows_self_pickup?: true;
+  allows_delivery_pickup?: boolean;
+  allows_self_return?: true;
+  allows_delivery_return?: boolean;
+  media?: Array<{
+    media_url: string;
+    object_key?: string;
+    media_type?: ItemMediaType;
+    sort_order?: number;
+  }>;
+}
+
+export interface ItemUpdateRequest {
+  title?: string;
+  description?: string;
+  category?: string;
+  condition_summary?: string;
+  daily_rate_paise?: number;
+  weekly_rate_paise?: number;
+  security_deposit_paise?: number;
+  city?: string;
+  neighborhood?: string;
+  allows_delivery_pickup?: boolean;
+  allows_delivery_return?: boolean;
+  is_active?: boolean;
+}
+
+export interface ItemDiscoveryParams {
+  q?: string;
+  city?: string;
+  category?: string;
+  min_daily_rate_paise?: number;
+  max_daily_rate_paise?: number;
+  delivery_pickup_only?: boolean;
+  delivery_return_only?: boolean;
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+  start_at?: string;
+  end_at?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ItemDiscoveryResponse {
+  items: ItemSummary[];
+  total: number;
+}
+
+export interface AvailabilityBlockCreateRequest {
+  starts_at: string;
+  ends_at: string;
+  notes?: string;
 }
 
 export interface RentalPassSummary {
