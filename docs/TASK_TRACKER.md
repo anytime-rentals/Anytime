@@ -1,11 +1,11 @@
 # TASK TRACKER — ANYTIME
 
 Last Updated: 2026-12-15  
-Current Milestone: **M4 — Optional Delivery Partner Operations (Completed)**
+Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Completed)**
 
 ---
 
-## Completed Tasks (M0–M4)
+## Completed Tasks (M0–M5)
 
 | ID | Task | Area | Notes |
 | --- | --- | --- | --- |
@@ -29,20 +29,20 @@ Current Milestone: **M4 — Optional Delivery Partner Operations (Completed)**
 | M4-01 | Delivery partner approvals/availability, DB pricing, atomic job assignment & rental integration | Backend / DB | Alembic `20261215_0004` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
 | M4-02 | Complete `apps/delivery` partner console, `apps/web` quote/tracking UI & `apps/admin` delivery ops | Packages / Frontend | Partner portal, pre-confirmation quotes, pricing config, complaints & audit logs |
 | M4-03 | Replace rental/delivery handover OTPs with **In-App Handover Code** across M3 + M4 & isolate Auth OTPs | Full-Stack / DB | Alembic `20261215_0005`, `handover_verifications`, `auth_otps`, `HandoverVerificationCard` |
+| M5-01 | `PRE_HANDOVER`/`POST_RETURN` checkpoints, private S3/MinIO presigned media storage, reviews, disputes & audit trail | Backend / DB | Alembic `20261215_0006` + live PostgreSQL 16 & MinIO S3 SigV4 verified |
+| M5-02 | `EvidenceDisputesPanel` in `apps/web`, partner incident uploads in `apps/delivery` & disputes/moderation in `apps/admin` | Packages / Frontend | Presigned direct uploads, signed previews, moderation & dispute workflows |
 
 ---
 
-## Pending Tasks (M5–M6)
+## Pending Tasks (M6)
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M5-01 | `condition_evidence`, `reviews`, and `disputes` workflows | M5 | Pending |
-| M6-01 | `apps/admin` governance UI & E2E verification | M6 | Pending |
+| M6-01 | Final hardening, release audit, Docker production builds & E2E verification | M6 | Pending |
 
 ---
 
 ## Blocked / Open Decisions
 
-- None in M4 (In-App Handover Code correction complete).
-- Distance calculation uses `HaversineDistanceProvider` fallback behind `DistanceProviderProtocol`; live external routing/maps API integration remains deferred until credentials are approved.
-- Outbound Auth OTP delivery (for registration/login verification only; SMS/email) uses a controlled dev-only `EXPOSE_DEV_OTP` gate (default `false`); physical handovers never use OTPs.
+- None in M5.
+- Production AWS S3 credentials are deferred behind `StorageProviderProtocol`; local development S3-compatible MinIO (`http://localhost:9000`, private bucket `anytime-media`) is verified live.

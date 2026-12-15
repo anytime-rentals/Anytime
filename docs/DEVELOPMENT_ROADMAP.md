@@ -33,10 +33,10 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Built configurable DB delivery pricing (`FIXED` / `DISTANCE` via `DistanceProviderProtocol` + Haversine dev fallback), partner approval/suspension/availability & service-area eligibility, atomic `SELECT ... FOR UPDATE` job acceptance, and role-strict collection/drop-off In-App Handover Codes.
 - Integrated independent `DELIVERY` pickup/return legs with M3 rentals (`PICKUP` → `ACTIVE`, `RETURN` → `RETURNED`, `SELF` creates zero jobs), privacy boundaries, `apps/delivery`, `apps/web`, and `apps/admin` monitoring/pricing/complaints.
 
-## M5: Condition Evidence, Reviews & Disputes
-- Implement `condition_evidence` (MinIO/S3 presigned upload + verification), `reviews`, and `disputes` models + migration.
-- Enforce `PRE_HANDOVER` and `POST_RETURN` evidence checkpoints before handover/return completion.
-- Build review submission and dispute filing flows in `apps/web`.
+## M5: Condition Evidence, Reviews & Disputes (Complete)
+- Implemented `evidence_requirement_configs`, `rental_evidence_checkpoints`, `rental_evidence`, `rental_reviews`, `review_reports`, `rental_disputes`, `dispute_messages`, `dispute_evidence`, and `dispute_events` + migration `20261215_0006`.
+- Built S3 SigV4 `StorageProviderProtocol` (`S3MinioStorageProvider` verified against live MinIO + `InMemoryStorageProvider` test double) with private buckets, short-lived signed upload/download URLs, pre-lock delete protection, append-only dispute uploads, explicit missing-evidence exceptions, and expired upload cleanup.
+- Implemented post-rental reviews (`RETURNED` enforcement, reporting, Admin moderation), structured Rental ID disputes (internal admin note isolation), partner transport incident evidence in `apps/delivery`, `EvidenceDisputesPanel` in `apps/web`, and full dispute/moderation governance in `apps/admin`.
 
 ## M6: Internal Admin Dashboard, Hardening & Release Readiness
 - Build `apps/admin` screens: membership plan manager, delivery partner approvals, dispute adjudication, rental pass & audit log viewer.

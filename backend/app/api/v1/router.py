@@ -4,6 +4,11 @@ from app.api.v1.health import router as health_router
 from app.modules.admin import router as admin_router
 from app.modules.auth import router as auth_router
 from app.modules.delivery import router as delivery_router
+from app.modules.evidence_disputes import (
+    disputes_router,
+    evidence_router,
+    reviews_router,
+)
 from app.modules.handovers import router as handovers_router
 from app.modules.listings import router as listings_router
 from app.modules.memberships import router as memberships_router
@@ -20,4 +25,7 @@ api_v1_router.include_router(negotiations_router)
 api_v1_router.include_router(rentals_router)
 api_v1_router.include_router(delivery_router)
 api_v1_router.include_router(handovers_router)
+api_v1_router.include_router(evidence_router)
+api_v1_router.include_router(reviews_router)
+api_v1_router.include_router(disputes_router)
 api_v1_router.include_router(admin_router)

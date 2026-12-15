@@ -50,6 +50,19 @@ class Settings(BaseSettings):
     handover_verify_cooldown_seconds: int = 15
     negotiation_expiry_hours: int = 48
 
+    storage_endpoint: str = "http://localhost:9000"
+    storage_public_endpoint: str | None = None
+    storage_bucket: str = "anytime-media"
+    storage_access_key: str = "minioadmin"
+    storage_secret_key: str = "minioadmin"
+    storage_region: str = "us-east-1"
+    storage_presigned_upload_expiry_seconds: int = 300
+    storage_presigned_download_expiry_seconds: int = 120
+    storage_backend_mode: str = "s3"
+
+    evidence_upload_rate_limit_per_minute: int = 20
+    dispute_create_rate_limit_per_hour: int = 10
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:

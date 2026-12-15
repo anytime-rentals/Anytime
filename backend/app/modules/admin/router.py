@@ -12,6 +12,8 @@ from app.core.enums import (
     DeliveryComplaintStatus,
     DeliveryLegStatus,
     DeliveryLegType,
+    DisputeCategory,
+    DisputeStatus,
     SubscriptionStatus,
     UserRole,
 )
@@ -25,6 +27,7 @@ from app.models import (
     DeliveryPartnerProfile,
     DeliveryPricingConfig,
     MembershipPlan,
+    RentalReview,
     User,
     UserMembership,
 )
@@ -35,11 +38,30 @@ from app.modules.delivery.job_service import (
     serialize_job,
 )
 from app.modules.delivery.pricing_service import serialize_pricing_config
+from app.modules.evidence_disputes import get_storage_dep
+from app.modules.evidence_disputes.dispute_service import (
+    add_dispute_message,
+    admin_update_dispute,
+    get_dispute_detail,
+    list_disputes_for_admin,
+)
+from app.modules.evidence_disputes.evidence_service import (
+    cleanup_expired_evidence_uploads,
+    resolve_evidence_config,
+)
+from app.modules.evidence_disputes.review_service import (
+    admin_moderate_review,
+    list_review_reports_for_admin,
+    serialize_review,
+)
 from app.modules.memberships.service import serialize_plan
 from app.schemas import (
     AdminAuditLogOut,
     AdminDeliveryMetricsOut,
+    AdminDisputeOut,
+    AdminDisputeUpdateRequest,
     AdminOverviewOut,
+    AdminReviewModerationRequest,
     AdminUserOut,
     DeliveryComplaintOut,
     DeliveryComplaintUpdateRequest,
@@ -50,10 +72,17 @@ from app.schemas import (
     DeliveryPricingConfigOut,
     DeliveryPricingCreateRequest,
     DeliveryPricingUpdateRequest,
+    DisputeMessageCreateRequest,
+    EvidenceCleanupOut,
+    EvidenceRequirementConfigOut,
+    EvidenceRequirementConfigUpdateRequest,
     MembershipPlanCreateRequest,
     MembershipPlanOut,
     MembershipPlanUpdateRequest,
+    RentalReviewOut,
+    ReviewReportOut,
 )
+from app.services.storage import StorageProviderProtocol
 
 router = APIRouter(
     prefix="/admin",
@@ -711,3 +740,214 @@ def list_admin_audit_logs(
         )
         for log in logs
     ]
+
+
+# ---------------------------------------------------------------------------
+# M5: Admin Evidence Policy, Cleanup, Review Moderation & Dispute Governance
+# ---------------------------------------------------------------------------
+
+
+@router.get("/evidence/policy", response_model=EvidenceRequirementConfigOut)
+def get_admin_evidence_policy(
+    db: Annotated[Session, Depends(get_db)],
+) -> EvidenceRequirementConfigOut:
+    """View active configurable condition evidence requirements."""
+    cfg = resolve_evidence_config(db)
+    return EvidenceRequirementConfigOut(
+        id=cfg.id,
+        code=cfg.code,
+        name=cfg.name,
+        min_photo_count=cfg.min_photo_count,
+        max_photo_count=cfg.max_photo_count,
+        max_video_count=cfg.max_video_count,
+        max_file_size_bytes=cfg.max_file_size_bytes,
+        allowed_mime_types=list(cfg.allowed_mime_types_json or []),
+        upload_expiry_seconds=cfg.upload_expiry_seconds,
+        is_default=cfg.is_default,
+        is_active=cfg.is_active,
+    )
+
+
+@router.patch("/evidence/policy", response_model=EvidenceRequirementConfigOut)
+def update_admin_evidence_policy(
+    payload: EvidenceRequirementConfigUpdateRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> EvidenceRequirementConfigOut:
+    """Update DB-configured condition evidence requirements."""
+    cfg = resolve_evidence_config(db)
+    if payload.min_photo_count is not None:
+        cfg.min_photo_count = payload.min_photo_count
+    if payload.max_photo_count is not None:
+        cfg.max_photo_count = payload.max_photo_count
+    if cfg.max_photo_count < cfg.min_photo_count:
+        raise AnytimeError(
+            code="VALIDATION_ERROR",
+            message="max_photo_count must be >= min_photo_count.",
+            status_code=400,
+        )
+    if payload.max_video_count is not None:
+        cfg.max_video_count = payload.max_video_count
+    if payload.max_file_size_bytes is not None:
+        cfg.max_file_size_bytes = payload.max_file_size_bytes
+    if payload.allowed_mime_types is not None:
+        cfg.allowed_mime_types_json = payload.allowed_mime_types
+    if payload.upload_expiry_seconds is not None:
+        cfg.upload_expiry_seconds = payload.upload_expiry_seconds
+
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="EVIDENCE_POLICY_UPDATED",
+        entity_type="evidence_requirement_config",
+        entity_id=cfg.id,
+        metadata={"code": cfg.code},
+    )
+    db.commit()
+    db.refresh(cfg)
+    return EvidenceRequirementConfigOut(
+        id=cfg.id,
+        code=cfg.code,
+        name=cfg.name,
+        min_photo_count=cfg.min_photo_count,
+        max_photo_count=cfg.max_photo_count,
+        max_video_count=cfg.max_video_count,
+        max_file_size_bytes=cfg.max_file_size_bytes,
+        allowed_mime_types=list(cfg.allowed_mime_types_json or []),
+        upload_expiry_seconds=cfg.upload_expiry_seconds,
+        is_default=cfg.is_default,
+        is_active=cfg.is_active,
+    )
+
+
+@router.post("/evidence/cleanup-expired", response_model=EvidenceCleanupOut)
+def post_cleanup_expired_evidence(
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[StorageProviderProtocol, Depends(get_storage_dep)],
+) -> EvidenceCleanupOut:
+    """Clean up abandoned expired PENDING_UPLOAD evidence objects."""
+    expired_count = cleanup_expired_evidence_uploads(db, storage=storage)
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="EVIDENCE_ABANDONED_CLEANUP",
+        entity_type="rental_evidence",
+        entity_id="batch",
+        metadata={"expired_count": expired_count},
+    )
+    db.commit()
+    return EvidenceCleanupOut(expired_count=expired_count)
+
+
+@router.get("/reviews", response_model=list[RentalReviewOut])
+def list_admin_reviews(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[RentalReviewOut]:
+    """List all reviews including reported/hidden items for Admin moderation."""
+    rows = list(
+        db.scalars(
+            select(RentalReview)
+            .options(
+                selectinload(RentalReview.reviewer).selectinload(User.profile),
+                selectinload(RentalReview.reviewee).selectinload(User.profile),
+            )
+            .order_by(RentalReview.created_at.desc())
+        ).all()
+    )
+    return [RentalReviewOut.model_validate(serialize_review(r)) for r in rows]
+
+
+@router.get("/reviews/reports", response_model=list[ReviewReportOut])
+def list_admin_review_reports(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ReviewReportOut]:
+    """View reported inappropriate reviews queue."""
+    return [
+        ReviewReportOut.model_validate(r)
+        for r in list_review_reports_for_admin(db)
+    ]
+
+
+@router.patch("/reviews/{review_id}/moderate", response_model=RentalReviewOut)
+def patch_admin_moderate_review(
+    review_id: UUID,
+    payload: AdminReviewModerationRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> RentalReviewOut:
+    """Approve, hide, or remove a reported review with audit logging."""
+    return RentalReviewOut.model_validate(
+        admin_moderate_review(
+            db,
+            review_id=review_id,
+            admin_id=auth_ctx.user.id,
+            payload=payload,
+        )
+    )
+
+
+@router.get("/disputes", response_model=list[AdminDisputeOut])
+def list_admin_disputes(
+    db: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[DisputeStatus | None, Query(alias="status")] = None,
+    category: Annotated[DisputeCategory | None, Query()] = None,
+) -> list[AdminDisputeOut]:
+    """Filter and monitor all rental disputes with internal admin notes."""
+    return [
+        AdminDisputeOut.model_validate(d)
+        for d in list_disputes_for_admin(
+            db, status_filter=status_filter, category_filter=category
+        )
+    ]
+
+
+@router.get("/disputes/{dispute_id}", response_model=AdminDisputeOut)
+def get_admin_dispute(
+    dispute_id: UUID,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminDisputeOut:
+    """Inspect full dispute record, evidence, and internal admin notes."""
+    return AdminDisputeOut.model_validate(
+        get_dispute_detail(
+            db, dispute_id=dispute_id, viewer_id=auth_ctx.user.id, is_admin=True
+        )
+    )
+
+
+@router.patch("/disputes/{dispute_id}", response_model=AdminDisputeOut)
+def patch_admin_dispute(
+    dispute_id: UUID,
+    payload: AdminDisputeUpdateRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminDisputeOut:
+    """Assign, request info, update status, resolve/reject/close a dispute."""
+    return AdminDisputeOut.model_validate(
+        admin_update_dispute(
+            db,
+            dispute_id=dispute_id,
+            admin_id=auth_ctx.user.id,
+            payload=payload,
+        )
+    )
+
+
+@router.post("/disputes/{dispute_id}/messages", response_model=AdminDisputeOut)
+def post_admin_dispute_message(
+    dispute_id: UUID,
+    payload: DisputeMessageCreateRequest,
+    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminDisputeOut:
+    """Post a participant-visible message or internal admin note on a dispute."""
+    return AdminDisputeOut.model_validate(
+        add_dispute_message(
+            db,
+            dispute_id=dispute_id,
+            actor_id=auth_ctx.user.id,
+            is_admin=True,
+            payload=payload,
+        )
+    )

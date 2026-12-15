@@ -451,6 +451,15 @@ def test_alembic_upgrade_and_downgrade_migrations(
             "delivery_complaints",
             "admin_audit_logs",
             "handover_verifications",
+            "evidence_requirement_configs",
+            "rental_evidence_checkpoints",
+            "rental_evidence",
+            "rental_reviews",
+            "review_reports",
+            "rental_disputes",
+            "dispute_messages",
+            "dispute_evidence",
+            "dispute_events",
         }.issubset(tables)
 
         with Session(engine) as session:
@@ -467,6 +476,8 @@ def test_alembic_upgrade_and_downgrade_migrations(
         assert "delivery_jobs" not in tables_after
         assert "handover_verifications" not in tables_after
         assert "auth_otps" not in tables_after
+        assert "rental_evidence_checkpoints" not in tables_after
+        assert "rental_disputes" not in tables_after
         engine_after.dispose()
     finally:
         get_settings.cache_clear()

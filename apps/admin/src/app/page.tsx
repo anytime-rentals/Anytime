@@ -11,18 +11,33 @@ import {
   useAuth,
 } from "@anytime/design-system";
 import type {
+  AdminAuditLog,
   AdminDeliveryMetrics,
+  AdminDispute,
   AdminOverview,
   AdminUserSummary,
   DeliveryApprovalStatus,
   DeliveryComplaint,
   DeliveryJob,
   DeliveryPricingConfig,
+  DisputeCategory,
+  DisputeStatus,
+  EvidenceRequirementConfig,
   HandoverVerificationSummary,
   MembershipPlan,
+  RentalEvidenceCheckpoint,
+  RentalReview,
+  ReviewModerationStatus,
+  ReviewReport,
 } from "@anytime/shared-types";
 
-type AdminTab = "OVERVIEW" | "PLANS" | "USERS" | "DELIVERY_OPS" | "PRICING";
+type AdminTab =
+  | "OVERVIEW"
+  | "PLANS"
+  | "USERS"
+  | "DELIVERY_OPS"
+  | "PRICING"
+  | "DISPUTES_MODERATION";
 
 export default function AdminWorkspacePage() {
   return (
@@ -66,6 +81,33 @@ function AdminDashboard() {
     Record<string, HandoverVerificationSummary[]>
   >({});
 
+  const [disputes, setDisputes] = useState<AdminDispute[]>([]);
+  const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>("");
+  const [disputeCategoryFilter, setDisputeCategoryFilter] =
+    useState<string>("");
+  const [disputeEvidenceMap, setDisputeEvidenceMap] = useState<
+    Record<string, RentalEvidenceCheckpoint[]>
+  >({});
+  const [adminPreviewUrls, setAdminPreviewUrls] = useState<
+    Record<string, { url: string; mediaType: string }>
+  >({});
+  const [internalNoteInputs, setInternalNoteInputs] = useState<
+    Record<string, string>
+  >({});
+  const [resolutionInputs, setResolutionInputs] = useState<
+    Record<string, string>
+  >({});
+  const [infoPromptInputs, setInfoPromptInputs] = useState<
+    Record<string, string>
+  >({});
+  const [adminReviews, setAdminReviews] = useState<RentalReview[]>([]);
+  const [reviewReports, setReviewReports] = useState<ReviewReport[]>([]);
+  const [evidencePolicy, setEvidencePolicy] =
+    useState<EvidenceRequirementConfig | null>(null);
+  const [minPhotoInput, setMinPhotoInput] = useState("1");
+  const [maxPhotoInput, setMaxPhotoInput] = useState("8");
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -78,6 +120,11 @@ function AdminDashboard() {
         jobsRes,
         pricingRes,
         complaintsRes,
+        disputesRes,
+        reviewsRes,
+        reportsRes,
+        policyRes,
+        auditsRes,
       ] = await Promise.all([
         client.getAdminOverview(),
         client.getAdminDeliveryMetrics(),
@@ -86,6 +133,18 @@ function AdminDashboard() {
         client.getAdminDeliveryJobs(),
         client.getAdminDeliveryPricing(),
         client.getAdminDeliveryComplaints(),
+        client.getAdminDisputes({
+          status: (disputeStatusFilter || undefined) as
+            | DisputeStatus
+            | undefined,
+          category: (disputeCategoryFilter || undefined) as
+            | DisputeCategory
+            | undefined,
+        }),
+        client.getAdminReviews(),
+        client.getAdminReviewReports(),
+        client.getAdminEvidencePolicy(),
+        client.getAdminAuditLogs(),
       ]);
       setOverview(overviewRes);
       setDeliveryMetrics(metricsRes);
@@ -94,6 +153,13 @@ function AdminDashboard() {
       setDeliveryJobs(jobsRes);
       setPricingRules(pricingRes);
       setComplaints(complaintsRes);
+      setDisputes(disputesRes);
+      setAdminReviews(reviewsRes);
+      setReviewReports(reportsRes);
+      setEvidencePolicy(policyRes);
+      setMinPhotoInput(String(policyRes.min_photo_count));
+      setMaxPhotoInput(String(policyRes.max_photo_count));
+      setAuditLogs(auditsRes);
       const nextPickup: Record<string, string> = {};
       const nextKm: Record<string, string> = {};
       for (const rule of pricingRes) {
@@ -111,7 +177,7 @@ function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [client]);
+  }, [client, disputeCategoryFilter, disputeStatusFilter]);
 
   useEffect(() => {
     void loadAdminData();
@@ -240,6 +306,12 @@ function AdminDashboard() {
             onClick={() => setTab("PLANS")}
           >
             Membership Plans
+          </Button>
+          <Button
+            variant={tab === "DISPUTES_MODERATION" ? "primary" : "outline"}
+            onClick={() => setTab("DISPUTES_MODERATION")}
+          >
+            Disputes & Moderation ({disputes.length})
           </Button>
         </div>
         <Button variant="outline" onClick={() => void loadAdminData()}>
@@ -606,6 +678,437 @@ function AdminDashboard() {
                   </div>
                 </Card>
               ))}
+            </div>
+          )}
+
+          {tab === "DISPUTES_MODERATION" && (
+            <div className="space-y-6">
+              {evidencePolicy && (
+                <Card
+                  title={`Evidence Policy (${evidencePolicy.code})`}
+                  subtitle="DB-configured condition photo/video caps & abandoned upload cleanup"
+                >
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Input
+                      label="Min Photos"
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={minPhotoInput}
+                      onChange={(e) => setMinPhotoInput(e.target.value)}
+                    />
+                    <Input
+                      label="Max Photos"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={maxPhotoInput}
+                      onChange={(e) => setMaxPhotoInput(e.target.value)}
+                    />
+                    <Button
+                      variant="primary"
+                      onClick={() =>
+                        void client
+                          .updateAdminEvidencePolicy({
+                            min_photo_count: Number(minPhotoInput),
+                            max_photo_count: Number(maxPhotoInput),
+                          })
+                          .then(() => {
+                            setNotice("Updated evidence policy limits.");
+                            return loadAdminData();
+                          })
+                          .catch((e) =>
+                            setError(
+                              e instanceof Error
+                                ? e.message
+                                : "Failed to update policy.",
+                            ),
+                          )
+                      }
+                    >
+                      Save Policy
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        void client
+                          .cleanupExpiredEvidence()
+                          .then((res) => {
+                            setNotice(
+                              `Cleaned up ${res.expired_count} expired upload(s).`,
+                            );
+                            return loadAdminData();
+                          })
+                          .catch((e) =>
+                            setError(
+                              e instanceof Error
+                                ? e.message
+                                : "Cleanup failed.",
+                            ),
+                          )
+                      }
+                    >
+                      Cleanup Expired Uploads
+                    </Button>
+                  </div>
+                </Card>
+              )}
+
+              <Card
+                title="Rental Disputes Queue"
+                subtitle="Inspect Rental ID, evidence checkpoints, internal admin notes, and adjudicate"
+              >
+                <div className="mb-4 flex flex-wrap gap-3">
+                  <select
+                    value={disputeStatusFilter}
+                    onChange={(e) => setDisputeStatusFilter(e.target.value)}
+                    className="rounded border border-[#DCE1E5] bg-white px-3 py-1.5 text-sm text-[#252B32]"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="OPEN">OPEN</option>
+                    <option value="UNDER_REVIEW">UNDER_REVIEW</option>
+                    <option value="WAITING_FOR_INFORMATION">
+                      WAITING_FOR_INFORMATION
+                    </option>
+                    <option value="RESOLVED">RESOLVED</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="CLOSED">CLOSED</option>
+                  </select>
+                  <select
+                    value={disputeCategoryFilter}
+                    onChange={(e) => setDisputeCategoryFilter(e.target.value)}
+                    className="rounded border border-[#DCE1E5] bg-white px-3 py-1.5 text-sm text-[#252B32]"
+                  >
+                    <option value="">All Categories</option>
+                    <option value="ITEM_DAMAGED">ITEM_DAMAGED</option>
+                    <option value="CONDITION_MISMATCH">
+                      CONDITION_MISMATCH
+                    </option>
+                    <option value="MISSING_ACCESSORIES">
+                      MISSING_ACCESSORIES
+                    </option>
+                    <option value="ITEM_NOT_RETURNED">ITEM_NOT_RETURNED</option>
+                    <option value="LATE_RETURN">LATE_RETURN</option>
+                    <option value="DELIVERY_DAMAGE">DELIVERY_DAMAGE</option>
+                    <option value="DELIVERY_FAILURE">DELIVERY_FAILURE</option>
+                    <option value="INCOMPLETE_HANDOVER">
+                      INCOMPLETE_HANDOVER
+                    </option>
+                    <option value="OTHER">OTHER</option>
+                  </select>
+                </div>
+
+                {disputes.length === 0 ? (
+                  <p className="text-sm text-[#5C6873]">
+                    No rental disputes match current filters.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {disputes.map((dsp) => (
+                      <div
+                        key={dsp.id}
+                        className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-4 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[#172B40]">
+                            {dsp.dispute_code} • Rental {dsp.rental_code} •{" "}
+                            {dsp.category}
+                          </span>
+                          <Badge tone="accent">{dsp.status}</Badge>
+                        </div>
+                        <p className="mt-1 font-medium text-[#252B32]">
+                          {dsp.title}
+                        </p>
+                        <p className="mt-1 text-[#34495E]">{dsp.description}</p>
+                        {dsp.internal_admin_notes && (
+                          <p className="mt-2 rounded bg-white p-2 text-[#172B40]">
+                            Admin-Only Internal Notes:{" "}
+                            {dsp.internal_admin_notes}
+                          </p>
+                        )}
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void client
+                                .getRentalEvidenceCheckpoints(dsp.rental_id)
+                                .then((cps) =>
+                                  setDisputeEvidenceMap((prev) => ({
+                                    ...prev,
+                                    [dsp.rental_id]: cps,
+                                  })),
+                                )
+                            }
+                          >
+                            Inspect Rental Condition Evidence
+                          </Button>
+                        </div>
+
+                        {(disputeEvidenceMap[dsp.rental_id] ?? []).length >
+                          0 && (
+                          <div className="mt-3 space-y-2 rounded bg-white p-3">
+                            {disputeEvidenceMap[dsp.rental_id].map((cp) => (
+                              <div key={cp.id}>
+                                <p className="font-semibold text-[#172B40]">
+                                  {cp.stage} ({cp.status})
+                                  {cp.exception_reason
+                                    ? ` — Exception: ${cp.exception_reason}`
+                                    : ""}
+                                </p>
+                                <div className="mt-1 space-y-1">
+                                  {cp.evidence_items.map((ev) => (
+                                    <div
+                                      key={ev.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#F2F4F5] px-2 py-1"
+                                    >
+                                      <span>
+                                        [{ev.submitter_role}] {ev.safe_filename}{" "}
+                                        ({ev.upload_status})
+                                      </span>
+                                      {ev.upload_status === "UPLOADED" && (
+                                        <Button
+                                          variant="outline"
+                                          onClick={() =>
+                                            void client
+                                              .getEvidenceDownloadUrl(ev.id)
+                                              .then((res) =>
+                                                setAdminPreviewUrls((prev) => ({
+                                                  ...prev,
+                                                  [ev.id]: {
+                                                    url: res.download_url,
+                                                    mediaType: ev.media_type,
+                                                  },
+                                                })),
+                                              )
+                                          }
+                                        >
+                                          Signed Preview
+                                        </Button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {Object.entries(adminPreviewUrls).map(
+                              ([evId, p]) => (
+                                <div key={evId} className="mt-2">
+                                  {p.mediaType === "VIDEO" ? (
+                                    <video
+                                      controls
+                                      src={p.url}
+                                      className="max-h-40 rounded"
+                                    />
+                                  ) : (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={p.url}
+                                      alt="Evidence"
+                                      className="max-h-40 rounded"
+                                    />
+                                  )}
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        )}
+
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          <Input
+                            label="Admin Internal Note (Hidden from Users)"
+                            value={internalNoteInputs[dsp.id] ?? ""}
+                            onChange={(e) =>
+                              setInternalNoteInputs((prev) => ({
+                                ...prev,
+                                [dsp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Internal investigation notes"
+                          />
+                          <Input
+                            label="Additional Info Prompt"
+                            value={infoPromptInputs[dsp.id] ?? ""}
+                            onChange={(e) =>
+                              setInfoPromptInputs((prev) => ({
+                                ...prev,
+                                [dsp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Ask owner/renter for info"
+                          />
+                          <Input
+                            label="Resolution / Decision Summary"
+                            value={resolutionInputs[dsp.id] ?? ""}
+                            onChange={(e) =>
+                              setResolutionInputs((prev) => ({
+                                ...prev,
+                                [dsp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Formal decision summary"
+                          />
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void client
+                                .updateAdminDispute(dsp.id, {
+                                  status: "UNDER_REVIEW",
+                                  internal_admin_notes:
+                                    internalNoteInputs[dsp.id] || undefined,
+                                })
+                                .then(() => loadAdminData())
+                            }
+                          >
+                            Mark Under Review
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void client
+                                .updateAdminDispute(dsp.id, {
+                                  status: "WAITING_FOR_INFORMATION",
+                                  additional_info_requested_from: "BOTH",
+                                  additional_info_prompt:
+                                    infoPromptInputs[dsp.id] ||
+                                    "Please upload clarifying evidence.",
+                                })
+                                .then(() => loadAdminData())
+                            }
+                          >
+                            Request Info
+                          </Button>
+                          <Button
+                            variant="primary"
+                            onClick={() =>
+                              void client
+                                .updateAdminDispute(dsp.id, {
+                                  status: "RESOLVED",
+                                  resolution_summary:
+                                    resolutionInputs[dsp.id] ||
+                                    "Dispute reviewed and resolved by Admin.",
+                                  internal_admin_notes:
+                                    internalNoteInputs[dsp.id] || undefined,
+                                })
+                                .then(() => loadAdminData())
+                            }
+                          >
+                            Resolve Dispute
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void client
+                                .updateAdminDispute(dsp.id, {
+                                  status: "REJECTED",
+                                  resolution_summary:
+                                    resolutionInputs[dsp.id] ||
+                                    "Insufficient basis after review.",
+                                })
+                                .then(() => loadAdminData())
+                            }
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void client
+                                .updateAdminDispute(dsp.id, {
+                                  status: "CLOSED",
+                                })
+                                .then(() => loadAdminData())
+                            }
+                          >
+                            Close
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card
+                title="Review Moderation & Reported Content"
+                subtitle="Inspect flagged rental reviews and hide/remove/approve"
+              >
+                {adminReviews.length === 0 ? (
+                  <p className="text-sm text-[#5C6873]">
+                    No reviews recorded yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {adminReviews.map((rev) => {
+                      const reports = reviewReports.filter(
+                        (r) => r.review_id === rev.id,
+                      );
+                      return (
+                        <div
+                          key={rev.id}
+                          className="rounded border border-[#DCE1E5] p-3 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[#172B40]">
+                              {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
+                              {rev.overall_rating}/5 ★ • Reports:{" "}
+                              {reports.length}
+                            </span>
+                            <Badge tone="accent">{rev.moderation_status}</Badge>
+                          </div>
+                          <p className="mt-1 text-[#252B32]">{rev.comment}</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {(
+                              [
+                                "PUBLISHED",
+                                "HIDDEN",
+                                "REMOVED",
+                              ] as ReviewModerationStatus[]
+                            ).map((statusVal) => (
+                              <Button
+                                key={statusVal}
+                                variant={
+                                  statusVal === "PUBLISHED"
+                                    ? "outline"
+                                    : "accent"
+                                }
+                                onClick={() =>
+                                  void client
+                                    .moderateAdminReview(
+                                      rev.id,
+                                      statusVal,
+                                      `Set ${statusVal} by Admin`,
+                                    )
+                                    .then(() => loadAdminData())
+                                }
+                              >
+                                Set {statusVal}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+
+              <Card title="Recent Admin Audit Log">
+                <div className="space-y-1 text-xs text-[#34495E]">
+                  {auditLogs.slice(0, 15).map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-center justify-between rounded bg-[#F2F4F5] px-3 py-1.5"
+                    >
+                      <span className="font-semibold text-[#172B40]">
+                        {log.action} ({log.entity_type})
+                      </span>
+                      <span>{new Date(log.created_at).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
             </div>
           )}
 

@@ -91,12 +91,19 @@
   - `GET /api/v1/admin/delivery/complaints`, `PATCH /api/v1/admin/delivery/complaints/{complaint_id}`
   - `GET /api/v1/admin/audit-logs`
 
-### M5 — Condition Evidence, Reviews & Disputes
-- `POST /api/v1/rentals/{rental_id}/evidence` — Upload/register `PRE_HANDOVER` or `POST_RETURN` condition evidence.
-- `GET /api/v1/rentals/{rental_id}/evidence` — View rental evidence timeline.
-- `POST /api/v1/rentals/{rental_id}/reviews` — Submit post-rental review (1–5 rating + comment).
-- `POST /api/v1/disputes` — Open dispute tied to a `rental_id` with evidence references.
-- `GET /api/v1/disputes/{dispute_id}` — Dispute status and history.
+### M5 — Condition Evidence, Reviews & Disputes (Implemented)
+- `GET /api/v1/evidence/rentals/{rental_id}/checkpoints` — View `PRE_HANDOVER` & `POST_RETURN` checkpoint completion, missing exceptions, and evidence metadata (Owner/Renter/Admin).
+- `POST /api/v1/evidence/rentals/{rental_id}/uploads/presign` — Validate MIME/size/quotas/rate limit and generate short-lived S3 SigV4 presigned PUT URL (supports append-only uploads linked to an open dispute when checkpoint is locked).
+- `POST /api/v1/evidence/delivery-jobs/{job_id}/uploads/presign` & `GET /api/v1/evidence/delivery-jobs/{job_id}` — Assigned Delivery Partner uploads/views strictly their own transport incident evidence.
+- `POST /api/v1/evidence/{evidence_id}/confirm` — Verify object existence & size via S3/MinIO `HEAD` or mark failed upload.
+- `GET /api/v1/evidence/{evidence_id}/download-url` & `DELETE /api/v1/evidence/{evidence_id}` — Strict participant/partner/Admin short-lived signed GET preview (`120`s) and pre-lock owner-only delete.
+- `POST /api/v1/evidence/rentals/{rental_id}/checkpoints/{stage}/confirm` & `POST .../exception` — Confirm condition submission (`>= min_photo_count`) or record explicit missing/refused exception.
+- `POST /api/v1/reviews/rentals/{rental_id}`, `GET /api/v1/reviews/rentals/{rental_id}`, `GET /api/v1/reviews/items/{item_id}`, `POST /api/v1/reviews/{review_id}/report` — Post-rental reviews (strictly after `RETURNED`), public item reviews, and inappropriate-review reporting.
+- `POST /api/v1/disputes`, `GET /api/v1/disputes`, `GET /api/v1/disputes/{dispute_id}`, `POST /api/v1/disputes/{dispute_id}/messages`, `POST /api/v1/disputes/{dispute_id}/evidence` — Rental-linked dispute creation, messaging, and evidence attachment (internal admin notes strictly excluded).
+- Admin M5 Governance (`ADMIN` RBAC + `admin_audit_logs`):
+  - `GET /api/v1/admin/evidence/policy`, `PATCH /api/v1/admin/evidence/policy`, `POST /api/v1/admin/evidence/cleanup-expired`
+  - `GET /api/v1/admin/reviews`, `GET /api/v1/admin/reviews/reports`, `PATCH /api/v1/admin/reviews/{review_id}/moderate`
+  - `GET /api/v1/admin/disputes?status=...&category=...`, `GET /api/v1/admin/disputes/{dispute_id}`, `PATCH /api/v1/admin/disputes/{dispute_id}`, `POST /api/v1/admin/disputes/{dispute_id}/messages`
 
 ### M6 — Internal Admin Governance
 - `GET /api/v1/admin/overview` — Platform metrics and active rentals/disputes summary.

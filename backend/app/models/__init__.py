@@ -9,6 +9,17 @@ from app.models.delivery import (
     DeliveryJobEvent,
     DeliveryPricingConfig,
 )
+from app.models.evidence_dispute import (
+    DisputeEvent,
+    DisputeEvidence,
+    DisputeMessage,
+    EvidenceRequirementConfig,
+    RentalDispute,
+    RentalEvidence,
+    RentalEvidenceCheckpoint,
+    RentalReview,
+    ReviewReport,
+)
 from app.models.handover import HandoverVerification
 from app.models.item import Item, ItemAvailabilityBlock, ItemMedia
 from app.models.membership import MembershipPlan, UserMembership
@@ -37,6 +48,10 @@ __all__ = [
     "DeliveryJobEvent",
     "DeliveryPartnerProfile",
     "DeliveryPricingConfig",
+    "DisputeEvent",
+    "DisputeEvidence",
+    "DisputeMessage",
+    "EvidenceRequirementConfig",
     "HandoverVerification",
     "Item",
     "ItemAvailabilityBlock",
@@ -46,9 +61,14 @@ __all__ = [
     "NegotiationOffer",
     "PasswordResetToken",
     "Rental",
+    "RentalDispute",
     "RentalEvent",
+    "RentalEvidence",
+    "RentalEvidenceCheckpoint",
     "RentalNegotiation",
     "RentalPass",
+    "RentalReview",
+    "ReviewReport",
     "User",
     "UserMembership",
     "UserProfile",

@@ -16,6 +16,7 @@ import type {
   DeliveryPartnerSummary,
   HandoverType,
   HandoverVerificationSummary,
+  RentalEvidence,
 } from "@anytime/shared-types";
 
 type DeliveryTab = "AVAILABLE" | "MY_JOBS" | "PROFILE";
@@ -52,6 +53,18 @@ function DeliveryPartnerDashboard() {
     {},
   );
   const [reasonInputs, setReasonInputs] = useState<Record<string, string>>({});
+  const [jobEvidence, setJobEvidence] = useState<
+    Record<string, RentalEvidence[]>
+  >({});
+  const [incidentFiles, setIncidentFiles] = useState<
+    Record<string, File | null>
+  >({});
+  const [incidentNotes, setIncidentNotes] = useState<Record<string, string>>(
+    {},
+  );
+  const [incidentPreviews, setIncidentPreviews] = useState<
+    Record<string, string>
+  >({});
 
   const [vehicleType, setVehicleType] = useState(
     user?.delivery_partner_profile?.vehicle_type ?? "",
@@ -126,6 +139,22 @@ function DeliveryPartnerDashboard() {
         setHandoversByJob(Object.fromEntries(entries));
       } else {
         setHandoversByJob({});
+      }
+
+      if (mine.length > 0) {
+        const evEntries = await Promise.all(
+          mine.map(async (j) => {
+            try {
+              const evs = await client.getDeliveryJobEvidence(j.id);
+              return [j.id, evs] as const;
+            } catch {
+              return [j.id, []] as const;
+            }
+          }),
+        );
+        setJobEvidence(Object.fromEntries(evEntries));
+      } else {
+        setJobEvidence({});
       }
 
       if (user.delivery_partner_profile?.is_available) {
@@ -628,6 +657,144 @@ function DeliveryPartnerDashboard() {
                       >
                         Report Failure
                       </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 border-t border-[#DCE1E5] pt-3">
+                  <p className="text-xs font-semibold text-[#172B40]">
+                    Transport Incident Evidence (Partner-Only Scope)
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#5C6873]">
+                    Report damage noticed during collection or delivery. Private
+                    Owner/Renter evidence and disputes remain restricted.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                      onChange={(e) =>
+                        setIncidentFiles((prev) => ({
+                          ...prev,
+                          [job.id]: e.target.files?.[0] ?? null,
+                        }))
+                      }
+                      className="text-xs text-[#252B32]"
+                    />
+                    <Input
+                      label="Incident / Damage Description"
+                      value={incidentNotes[job.id] ?? ""}
+                      onChange={(e) =>
+                        setIncidentNotes((prev) => ({
+                          ...prev,
+                          [job.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Notice at pickup / drop-off"
+                    />
+                    <Button
+                      variant="outline"
+                      disabled={acting || !incidentFiles[job.id]}
+                      onClick={() => {
+                        const file = incidentFiles[job.id];
+                        if (!file) return;
+                        void runJobAction(async () => {
+                          const isVideo = file.type.startsWith("video/");
+                          const presigned =
+                            await client.presignDeliveryJobEvidence(job.id, {
+                              stage:
+                                job.leg_type === "PICKUP"
+                                  ? "PRE_HANDOVER"
+                                  : "POST_RETURN",
+                              media_type: isVideo ? "VIDEO" : "IMAGE",
+                              filename: file.name,
+                              mime_type: file.type || "image/jpeg",
+                              file_size_bytes: file.size,
+                              captured_at: new Date().toISOString(),
+                              description: incidentNotes[job.id] || undefined,
+                              visible_defects_notes:
+                                incidentNotes[job.id] || undefined,
+                            });
+                          await client.uploadFileToPresignedUrl(
+                            presigned,
+                            file,
+                          );
+                          await client.confirmEvidenceUpload(
+                            presigned.evidence_id,
+                            {
+                              description: incidentNotes[job.id] || undefined,
+                              visible_defects_notes:
+                                incidentNotes[job.id] || undefined,
+                            },
+                          );
+                          setIncidentFiles((prev) => ({
+                            ...prev,
+                            [job.id]: null,
+                          }));
+                          setIncidentNotes((prev) => ({
+                            ...prev,
+                            [job.id]: "",
+                          }));
+                        }, `Uploaded incident evidence for ${job.job_code}.`);
+                      }}
+                    >
+                      Submit Incident Evidence
+                    </Button>
+                  </div>
+                  {(jobEvidence[job.id] ?? []).length > 0 && (
+                    <div className="mt-2 space-y-2">
+                      {(jobEvidence[job.id] ?? []).map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-2 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[#172B40]">
+                              {ev.safe_filename} ({ev.upload_status})
+                            </span>
+                            {ev.upload_status === "UPLOADED" && (
+                              <Button
+                                variant="outline"
+                                onClick={() =>
+                                  void client
+                                    .getEvidenceDownloadUrl(ev.id)
+                                    .then((res) =>
+                                      setIncidentPreviews((prev) => ({
+                                        ...prev,
+                                        [ev.id]: res.download_url,
+                                      })),
+                                    )
+                                }
+                              >
+                                Preview
+                              </Button>
+                            )}
+                          </div>
+                          {ev.description && (
+                            <p className="mt-1 text-[#34495E]">
+                              {ev.description}
+                            </p>
+                          )}
+                          {incidentPreviews[ev.id] && (
+                            <div className="mt-2">
+                              {ev.media_type === "VIDEO" ? (
+                                <video
+                                  controls
+                                  src={incidentPreviews[ev.id]}
+                                  className="max-h-40 rounded border border-[#DCE1E5]"
+                                />
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={incidentPreviews[ev.id]}
+                                  alt={ev.safe_filename}
+                                  className="max-h-40 rounded border border-[#DCE1E5]"
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

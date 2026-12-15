@@ -557,6 +557,12 @@ def cancel_rental(
         handover.status = HandoverVerificationStatus.CANCELLED.value
         handover.invalidated_at = now
 
+    from app.modules.evidence_disputes.evidence_service import (
+        cancel_checkpoints_for_rental,
+    )
+
+    cancel_checkpoints_for_rental(db, rental=rental)
+
     db.add(
         RentalEvent(
             rental_id=rental.id,

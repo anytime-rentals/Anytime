@@ -63,7 +63,12 @@ ANYTIME is structured as a **monorepo** pairing three purpose-built Next.js fron
    - **OTP Scope Policy:** OTPs (`auth_otps`) are strictly scoped to user registration verification and login verification. Physical rental/delivery handovers never use OTPs.
    - **In-App Handover Code Lifecycle:** Every physical handover generates a fresh cryptographically random 6-digit code displayed exclusively inside the authenticated app of the designated receiving party (`RECEIVER`), while the handing-over party (`GIVER`) enters and verifies the code in their own app (`handover_verifications`, HMAC-SHA256 hashed, 5-minute expiry, 5-attempt cap, single-use invalidation):
      - `SELF_PICKUP` (Renter displays → Owner verifies → `ACTIVE`) & `SELF_RETURN` (Owner displays → Renter verifies → `RETURNED`).
-     - Condition evidence checkpoints (`PRE_HANDOVER` / `POST_RETURN`) layer onto handover/return in M5.
+6. **Condition Evidence, Private Media, Reviews & Disputes (M5):**
+   - `PRE_HANDOVER` and `POST_RETURN` checkpoints track Owner, Renter, and Delivery Partner submissions separately via `rental_evidence_checkpoints` and `rental_evidence` without changing Rental fulfillment state directly or fabricating missing submissions (`MISSING_EXCEPTION` recorded explicitly when incomplete).
+   - Media binaries live strictly in private S3-compatible MinIO buckets accessed via AWS SigV4 short-lived presigned upload (`300`s) and download (`120`s) URLs (`StorageProviderProtocol`), with server-side MIME/extension validation, size checks, safe object keys, and expired upload cleanup.
+   - Once locked at handover, original evidence cannot be deleted or edited; additional dispute proof uses separate `is_append_only` records linked to `rental_disputes`.
+   - Post-rental reviews (`rental_reviews`) enforce `RETURNED` completion, one review per participant, reporting, and Admin moderation (`HIDDEN` / `REMOVED` excluded from public views).
+   - Disputes (`rental_disputes`) support categories, status transitions, evidence attachments, participant threads, Admin resolution, and strict isolation of `internal_admin_notes` / `is_internal_admin_note`.
 6. **Optional Delivery Partner Legs & Privacy Boundaries (M4):**
    - For `pickup_mode = DELIVERY` and/or `return_mode = DELIVERY`, confirmed rentals spawn independent `DeliveryJob` rows (`PICKUP` / `RETURN`) linked to `rental_id` and `rental_code`; `SELF` legs create zero delivery jobs.
    - `DeliveryJob` state machine: `PENDING_ASSIGNMENT` → `OFFERED` → `ACCEPTED` → `PARTNER_TO_PICKUP` → `ITEM_COLLECTED` → `IN_TRANSIT` → `DELIVERED` (`PICKUP` leg) / `RETURNED_TO_ORIGIN` (`RETURN` leg), with pre-collection `CANCELLED` and `FAILED` handling. Atomic acceptance uses `SELECT ... FOR UPDATE`.

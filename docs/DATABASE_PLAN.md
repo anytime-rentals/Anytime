@@ -90,17 +90,21 @@
   - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `rental_id` (FK `rentals.id`, indexed), `reported_by_user_id` (FK `users.id`), `reason_code`, `description`, `status` (`OPEN | UNDER_REVIEW | RESOLVED | DISMISSED`, indexed), `resolution_notes`, `resolved_by_admin_id`
 - **`admin_audit_logs`**
   - `id` (UUID PK), `actor_admin_id` (FK `users.id`, indexed), `action` (indexed), `entity_type`, `entity_id`, `metadata_json`
-- **`condition_evidence`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`), `uploaded_by_id` (FK `users.id`), `stage` (`PRE_HANDOVER | POST_RETURN`), `object_key`, `media_type`, `notes`
-
-### Trust, Reviews, Disputes & Audit
-- **`reviews`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`), `reviewer_id` (FK `users.id`), `reviewee_id` (FK `users.id`), `rating` (1–5 check constraint), `comment`
-  - Unique constraint on `(rental_id, reviewer_id)`
-- **`disputes`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`), `opened_by_id` (FK `users.id`), `reason_code`, `description`, `status` (`OPEN | UNDER_REVIEW | RESOLVED | CLOSED`), `resolution_notes`, `resolved_by_admin_id` (FK `users.id`, nullable)
-- **`audit_logs`**
-  - `id` (UUID PK), `actor_id` (FK `users.id`, nullable), `action`, `entity_type`, `entity_id`, `metadata_json`
+### Condition Evidence, Reviews, Disputes & Moderation (Implemented in M5)
+- **`evidence_requirement_configs`**
+  - `id` (UUID PK), `code` (unique, seeded `DEFAULT_EVIDENCE_POLICY`), `name`, `min_photo_count`, `max_photo_count`, `max_video_count`, `max_file_size_bytes`, `allowed_mime_types_json`, `upload_expiry_seconds`, `is_default`, `is_active`
+- **`rental_evidence_checkpoints`**
+  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `stage` (`PRE_HANDOVER | POST_RETURN`), `status` (`OPEN | SUBMITTED | LOCKED | MISSING_EXCEPTION | CANCELLED`), `config_code`, `owner_submitted_at`, `renter_submitted_at`, `locked_at`, `exception_reason`, `exception_reported_by_user_id`, `exception_notes`; unique `(rental_id, stage)`
+- **`rental_evidence`** (metadata in PostgreSQL, binaries in private MinIO S3 bucket)
+  - `id` (UUID PK), `rental_id`, `checkpoint_id`, `delivery_job_id` (nullable FK for `DELIVERY_PARTNER` incident media), `submitted_by_user_id`, `submitter_role` (`OWNER | RENTER | DELIVERY_PARTNER | ADMIN`), `stage`, `media_type` (`IMAGE | VIDEO`), `object_key` (unique safe server key), `safe_filename`, `mime_type`, `file_size_bytes` (`>= 0`), `upload_status` (`PENDING_UPLOAD | UPLOADED | FAILED | DELETED | EXPIRED`), `upload_expires_at`, `uploaded_at`, `captured_at`, `description`, `condition_notes`, `accessories_notes`, `visible_defects_notes`, `is_append_only`, `is_locked`, `deleted_at`
+- **`rental_reviews`** & **`review_reports`**
+  - `rental_reviews`: `id`, `rental_id`, `item_id`, `reviewer_id`, `reviewee_id`, `reviewer_role`, `overall_rating` (1–5), `condition_rating`, `communication_rating`, `punctuality_rating`, `comment`, `moderation_status` (`PUBLISHED | REPORTED | HIDDEN | REMOVED`), `moderated_by_admin_id`, `moderation_notes`; unique `(rental_id, reviewer_id)`, check `reviewer_id <> reviewee_id`
+  - `review_reports`: `id`, `review_id`, `reported_by_user_id`, `reason`, `details`, `status` (`OPEN | REVIEWED | DISMISSED | ACTION_TAKEN`), `reviewed_by_admin_id`, `resolution_notes`; unique `(review_id, reported_by_user_id)`
+- **`rental_disputes`**, **`dispute_messages`**, **`dispute_evidence`**, & **`dispute_events`**
+  - `rental_disputes`: `id`, `dispute_code` (unique), `rental_id`, `delivery_job_id`, `opened_by_user_id`, `against_user_id`, `category`, `title`, `description`, `status` (`OPEN | UNDER_REVIEW | WAITING_FOR_INFORMATION | RESOLVED | REJECTED | CLOSED`), `assigned_admin_id`, `internal_admin_notes` (hidden from users), `additional_info_requested_from`, `additional_info_prompt`, `resolution_summary`, `resolved_by_admin_id`, `resolved_at`, `closed_at`
+  - `dispute_messages`: thread messages (`is_internal_admin_note` filtered out for non-admin callers)
+  - `dispute_evidence`: unique `(dispute_id, evidence_id)` links to `PRE_HANDOVER`, `POST_RETURN`, or append-only dispute uploads
+  - `dispute_events`: immutable audit trail of dispute transitions and assignments
 
 ---
 

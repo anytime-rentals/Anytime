@@ -74,6 +74,13 @@ export type RentalEventType =
   | "RETURN_VERIFIED"
   | "HANDOVER_CODE_GENERATED"
   | "HANDOVER_VERIFICATION_FAILED"
+  | "EVIDENCE_CHECKPOINT_SUBMITTED"
+  | "EVIDENCE_CHECKPOINT_LOCKED"
+  | "EVIDENCE_MISSING_EXCEPTION"
+  | "REVIEW_SUBMITTED"
+  | "DISPUTE_OPENED"
+  | "DISPUTE_UPDATED"
+  | "DISPUTE_RESOLVED"
   | "RENTAL_CANCELLED";
 
 export type DeliveryLegType = "PICKUP" | "RETURN";
@@ -100,7 +107,74 @@ export type DeliveryComplaintStatus =
 
 export type ConditionStage = "PRE_HANDOVER" | "POST_RETURN";
 
-export type DisputeStatus = "OPEN" | "UNDER_REVIEW" | "RESOLVED" | "CLOSED";
+export type EvidenceCheckpointStatus =
+  | "OPEN"
+  | "SUBMITTED"
+  | "LOCKED"
+  | "MISSING_EXCEPTION"
+  | "CANCELLED";
+
+export type EvidencePartyRole =
+  | "OWNER"
+  | "RENTER"
+  | "DELIVERY_PARTNER"
+  | "ADMIN";
+
+export type EvidenceUploadStatus =
+  | "PENDING_UPLOAD"
+  | "UPLOADED"
+  | "FAILED"
+  | "DELETED"
+  | "EXPIRED";
+
+export type EvidenceMissingReason =
+  | "OWNER_MISSING"
+  | "RENTER_MISSING"
+  | "PARTY_REFUSED"
+  | "UPLOAD_FAILED"
+  | "CANCELLED_BEFORE_HANDOVER";
+
+export type ReviewModerationStatus =
+  | "PUBLISHED"
+  | "REPORTED"
+  | "HIDDEN"
+  | "REMOVED";
+
+export type ReviewReportStatus =
+  | "OPEN"
+  | "REVIEWED"
+  | "DISMISSED"
+  | "ACTION_TAKEN";
+
+export type DisputeCategory =
+  | "ITEM_DAMAGED"
+  | "CONDITION_MISMATCH"
+  | "MISSING_ACCESSORIES"
+  | "ITEM_NOT_RETURNED"
+  | "LATE_RETURN"
+  | "DELIVERY_DAMAGE"
+  | "DELIVERY_FAILURE"
+  | "INCOMPLETE_HANDOVER"
+  | "OTHER";
+
+export type DisputeStatus =
+  | "OPEN"
+  | "UNDER_REVIEW"
+  | "WAITING_FOR_INFORMATION"
+  | "RESOLVED"
+  | "REJECTED"
+  | "CLOSED";
+
+export type DisputeEventType =
+  | "DISPUTE_CREATED"
+  | "MESSAGE_ADDED"
+  | "EVIDENCE_ATTACHED"
+  | "ADDITIONAL_INFO_REQUESTED"
+  | "STATUS_CHANGED"
+  | "ADMIN_ASSIGNED"
+  | "DISPUTE_RESOLVED"
+  | "DISPUTE_REJECTED"
+  | "DISPUTE_CLOSED";
 
 export type ItemMediaType = "IMAGE" | "VIDEO";
 
@@ -710,6 +784,183 @@ export interface RentalPassSummary {
   returnMode: FulfillmentMode;
   startAt: string;
   endAt: string;
+}
+
+export interface EvidenceRequirementConfig {
+  id: string;
+  code: string;
+  name: string;
+  min_photo_count: number;
+  max_photo_count: number;
+  max_video_count: number;
+  max_file_size_bytes: number;
+  allowed_mime_types: string[];
+  upload_expiry_seconds: number;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export interface RentalEvidence {
+  id: string;
+  rental_id: string;
+  checkpoint_id: string;
+  delivery_job_id?: string | null;
+  submitted_by_user_id: string;
+  submitter_role: EvidencePartyRole;
+  stage: ConditionStage;
+  media_type: ItemMediaType;
+  safe_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  upload_status: EvidenceUploadStatus;
+  upload_expires_at: string;
+  uploaded_at?: string | null;
+  captured_at?: string | null;
+  description?: string | null;
+  condition_notes?: string | null;
+  accessories_notes?: string | null;
+  visible_defects_notes?: string | null;
+  is_append_only: boolean;
+  is_locked: boolean;
+  created_at: string;
+}
+
+export interface RentalEvidenceCheckpoint {
+  id: string;
+  rental_id: string;
+  stage: ConditionStage;
+  status: EvidenceCheckpointStatus;
+  config_code: string;
+  min_photo_count: number;
+  max_photo_count: number;
+  max_video_count: number;
+  owner_submitted_at?: string | null;
+  renter_submitted_at?: string | null;
+  locked_at?: string | null;
+  exception_reason?: EvidenceMissingReason | null;
+  exception_reported_by_user_id?: string | null;
+  exception_notes?: string | null;
+  owner_uploaded_photos: number;
+  renter_uploaded_photos: number;
+  evidence_items: RentalEvidence[];
+}
+
+export interface EvidencePresignResponse {
+  evidence_id: string;
+  object_key: string;
+  upload_url: string;
+  method: string;
+  required_headers: Record<string, string>;
+  expires_at: string;
+  upload_status: EvidenceUploadStatus;
+}
+
+export interface EvidenceDownloadUrlResponse {
+  evidence_id: string;
+  download_url: string;
+  expires_at: string;
+}
+
+export interface RentalReview {
+  id: string;
+  rental_id: string;
+  rental_code: string;
+  item_id: string;
+  reviewer_id: string;
+  reviewer_name: string;
+  reviewee_id: string;
+  reviewee_name: string;
+  reviewer_role: "OWNER" | "RENTER";
+  overall_rating: number;
+  condition_rating?: number | null;
+  communication_rating?: number | null;
+  punctuality_rating?: number | null;
+  comment: string;
+  moderation_status: ReviewModerationStatus;
+  created_at: string;
+}
+
+export interface ReviewReport {
+  id: string;
+  review_id: string;
+  reported_by_user_id: string;
+  reason: string;
+  details?: string | null;
+  status: ReviewReportStatus;
+  reviewed_by_admin_id?: string | null;
+  resolution_notes?: string | null;
+  created_at: string;
+}
+
+export interface DisputeMessage {
+  id: string;
+  dispute_id: string;
+  sender_id: string;
+  sender_role: string;
+  message_text: string;
+  is_internal_admin_note: boolean;
+  created_at: string;
+}
+
+export interface DisputeEvidenceLink {
+  id: string;
+  dispute_id: string;
+  evidence_id: string;
+  attached_by_user_id: string;
+  notes?: string | null;
+  evidence: RentalEvidence;
+  created_at: string;
+}
+
+export interface DisputeEvent {
+  id: string;
+  dispute_id: string;
+  actor_id?: string | null;
+  event_type: DisputeEventType;
+  from_status?: DisputeStatus | null;
+  to_status?: DisputeStatus | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface Dispute {
+  id: string;
+  dispute_code: string;
+  rental_id: string;
+  rental_code: string;
+  delivery_job_id?: string | null;
+  opened_by_user_id: string;
+  against_user_id: string;
+  category: DisputeCategory;
+  title: string;
+  description: string;
+  status: DisputeStatus;
+  assigned_admin_id?: string | null;
+  additional_info_requested_from?: string | null;
+  additional_info_prompt?: string | null;
+  resolution_summary?: string | null;
+  resolved_at?: string | null;
+  closed_at?: string | null;
+  messages: DisputeMessage[];
+  evidence_links: DisputeEvidenceLink[];
+  events: DisputeEvent[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminDispute extends Dispute {
+  internal_admin_notes?: string | null;
+  resolved_by_admin_id?: string | null;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  actor_admin_id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface HealthResponse {

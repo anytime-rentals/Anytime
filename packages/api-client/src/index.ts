@@ -1,5 +1,7 @@
 import type {
+  AdminAuditLog,
   AdminDeliveryMetrics,
+  AdminDispute,
   AdminOverview,
   AdminUserSummary,
   ApiErrorPayload,
@@ -9,6 +11,7 @@ import type {
   AuthResponse,
   AvailabilityBlock,
   AvailabilityBlockCreateRequest,
+  ConditionStage,
   ConfirmNegotiationResponse,
   CounterOfferCreate,
   DeliveryApprovalStatus,
@@ -20,6 +23,13 @@ import type {
   DeliveryPricingConfig,
   DeliveryPricingMode,
   DeliveryQuote,
+  Dispute,
+  DisputeCategory,
+  DisputeStatus,
+  EvidenceDownloadUrlResponse,
+  EvidenceMissingReason,
+  EvidencePresignResponse,
+  EvidenceRequirementConfig,
   FulfillmentMode,
   HandoverCodeGenerateResponse,
   HandoverType,
@@ -29,6 +39,7 @@ import type {
   ItemCreateRequest,
   ItemDiscoveryParams,
   ItemDiscoveryResponse,
+  ItemMediaType,
   ItemSummary,
   ItemUpdateRequest,
   LoginRequest,
@@ -40,10 +51,15 @@ import type {
   NegotiationSummary,
   RegisterRequest,
   RentalAgreement,
+  RentalEvidence,
+  RentalEvidenceCheckpoint,
   RentalPassTokenResponse,
   RentalPassVerifyResponse,
   RentalRequestCreate,
+  RentalReview,
   RentalStatus,
+  ReviewModerationStatus,
+  ReviewReport,
   SwitchRoleResponse,
   UpdateDeliveryPartnerProfileRequest,
   UpdateProfileRequest,
@@ -728,6 +744,334 @@ export class AnytimeApiClient {
       `/handovers/jobs/${jobId}`,
       { method: "GET" },
     );
+  }
+
+  getRentalEvidenceCheckpoints(
+    rentalId: string,
+  ): Promise<RentalEvidenceCheckpoint[]> {
+    return this.request<RentalEvidenceCheckpoint[]>(
+      `/evidence/rentals/${rentalId}/checkpoints`,
+      { method: "GET" },
+    );
+  }
+
+  presignRentalEvidence(
+    rentalId: string,
+    payload: {
+      stage: ConditionStage;
+      media_type: ItemMediaType;
+      filename: string;
+      mime_type: string;
+      file_size_bytes: number;
+      captured_at?: string;
+      description?: string;
+      condition_notes?: string;
+      accessories_notes?: string;
+      visible_defects_notes?: string;
+      is_append_only?: boolean;
+      dispute_id?: string;
+    },
+  ): Promise<EvidencePresignResponse> {
+    return this.request<EvidencePresignResponse>(
+      `/evidence/rentals/${rentalId}/uploads/presign`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  presignDeliveryJobEvidence(
+    jobId: string,
+    payload: {
+      stage: ConditionStage;
+      media_type: ItemMediaType;
+      filename: string;
+      mime_type: string;
+      file_size_bytes: number;
+      captured_at?: string;
+      description?: string;
+      visible_defects_notes?: string;
+    },
+  ): Promise<EvidencePresignResponse> {
+    return this.request<EvidencePresignResponse>(
+      `/evidence/delivery-jobs/${jobId}/uploads/presign`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  getDeliveryJobEvidence(jobId: string): Promise<RentalEvidence[]> {
+    return this.request<RentalEvidence[]>(`/evidence/delivery-jobs/${jobId}`, {
+      method: "GET",
+    });
+  }
+
+  async uploadFileToPresignedUrl(
+    presigned: EvidencePresignResponse,
+    file: Blob,
+  ): Promise<void> {
+    const res = await fetch(presigned.upload_url, {
+      method: presigned.method,
+      headers: presigned.required_headers,
+      body: file,
+    });
+    if (!res.ok) {
+      throw new ApiClientError(res.status, {
+        code: "STORAGE_UPLOAD_FAILED",
+        message: "Direct upload to private storage failed.",
+      });
+    }
+  }
+
+  confirmEvidenceUpload(
+    evidenceId: string,
+    payload: {
+      description?: string;
+      condition_notes?: string;
+      accessories_notes?: string;
+      visible_defects_notes?: string;
+      mark_failed?: boolean;
+    } = {},
+  ): Promise<RentalEvidence> {
+    return this.request<RentalEvidence>(`/evidence/${evidenceId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getEvidenceDownloadUrl(
+    evidenceId: string,
+  ): Promise<EvidenceDownloadUrlResponse> {
+    return this.request<EvidenceDownloadUrlResponse>(
+      `/evidence/${evidenceId}/download-url`,
+      { method: "GET" },
+    );
+  }
+
+  deleteEvidence(evidenceId: string): Promise<RentalEvidence> {
+    return this.request<RentalEvidence>(`/evidence/${evidenceId}`, {
+      method: "DELETE",
+    });
+  }
+
+  confirmEvidenceCheckpoint(
+    rentalId: string,
+    stage: ConditionStage,
+  ): Promise<RentalEvidenceCheckpoint> {
+    return this.request<RentalEvidenceCheckpoint>(
+      `/evidence/rentals/${rentalId}/checkpoints/${stage}/confirm`,
+      { method: "POST" },
+    );
+  }
+
+  recordEvidenceException(
+    rentalId: string,
+    stage: ConditionStage,
+    reason: EvidenceMissingReason,
+    notes: string,
+  ): Promise<RentalEvidenceCheckpoint> {
+    return this.request<RentalEvidenceCheckpoint>(
+      `/evidence/rentals/${rentalId}/checkpoints/${stage}/exception`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason, notes }),
+      },
+    );
+  }
+
+  createRentalReview(
+    rentalId: string,
+    payload: {
+      overall_rating: number;
+      condition_rating?: number;
+      communication_rating?: number;
+      punctuality_rating?: number;
+      comment: string;
+    },
+  ): Promise<RentalReview> {
+    return this.request<RentalReview>(`/reviews/rentals/${rentalId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getRentalReviews(rentalId: string): Promise<RentalReview[]> {
+    return this.request<RentalReview[]>(`/reviews/rentals/${rentalId}`, {
+      method: "GET",
+    });
+  }
+
+  getItemReviews(itemId: string): Promise<RentalReview[]> {
+    return this.request<RentalReview[]>(`/reviews/items/${itemId}`, {
+      method: "GET",
+    });
+  }
+
+  reportReview(
+    reviewId: string,
+    reason: string,
+    details?: string,
+  ): Promise<ReviewReport> {
+    return this.request<ReviewReport>(`/reviews/${reviewId}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason, details }),
+    });
+  }
+
+  createDispute(payload: {
+    rental_id: string;
+    delivery_job_id?: string;
+    category: DisputeCategory;
+    title: string;
+    description: string;
+    evidence_ids?: string[];
+  }): Promise<Dispute> {
+    return this.request<Dispute>("/disputes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getMyDisputes(rentalId?: string): Promise<Dispute[]> {
+    const query = rentalId ? `?rental_id=${rentalId}` : "";
+    return this.request<Dispute[]>(`/disputes${query}`, { method: "GET" });
+  }
+
+  getDispute(disputeId: string): Promise<Dispute> {
+    return this.request<Dispute>(`/disputes/${disputeId}`, { method: "GET" });
+  }
+
+  postDisputeMessage(
+    disputeId: string,
+    messageText: string,
+  ): Promise<Dispute> {
+    return this.request<Dispute>(`/disputes/${disputeId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({
+        message_text: messageText,
+        is_internal_admin_note: false,
+      }),
+    });
+  }
+
+  attachDisputeEvidence(
+    disputeId: string,
+    evidenceId: string,
+    notes?: string,
+  ): Promise<Dispute> {
+    return this.request<Dispute>(`/disputes/${disputeId}/evidence`, {
+      method: "POST",
+      body: JSON.stringify({ evidence_id: evidenceId, notes }),
+    });
+  }
+
+  getAdminEvidencePolicy(): Promise<EvidenceRequirementConfig> {
+    return this.request<EvidenceRequirementConfig>("/admin/evidence/policy", {
+      method: "GET",
+    });
+  }
+
+  updateAdminEvidencePolicy(payload: {
+    min_photo_count?: number;
+    max_photo_count?: number;
+    max_video_count?: number;
+    max_file_size_bytes?: number;
+    upload_expiry_seconds?: number;
+  }): Promise<EvidenceRequirementConfig> {
+    return this.request<EvidenceRequirementConfig>("/admin/evidence/policy", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  cleanupExpiredEvidence(): Promise<{ expired_count: number }> {
+    return this.request<{ expired_count: number }>(
+      "/admin/evidence/cleanup-expired",
+      { method: "POST" },
+    );
+  }
+
+  getAdminReviews(): Promise<RentalReview[]> {
+    return this.request<RentalReview[]>("/admin/reviews", { method: "GET" });
+  }
+
+  getAdminReviewReports(): Promise<ReviewReport[]> {
+    return this.request<ReviewReport[]>("/admin/reviews/reports", {
+      method: "GET",
+    });
+  }
+
+  moderateAdminReview(
+    reviewId: string,
+    moderationStatus: ReviewModerationStatus,
+    moderationNotes?: string,
+  ): Promise<RentalReview> {
+    return this.request<RentalReview>(`/admin/reviews/${reviewId}/moderate`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        moderation_status: moderationStatus,
+        moderation_notes: moderationNotes,
+      }),
+    });
+  }
+
+  getAdminDisputes(params?: {
+    status?: DisputeStatus;
+    category?: DisputeCategory;
+  }): Promise<AdminDispute[]> {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.category) query.set("category", params.category);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return this.request<AdminDispute[]>(`/admin/disputes${suffix}`, {
+      method: "GET",
+    });
+  }
+
+  getAdminDispute(disputeId: string): Promise<AdminDispute> {
+    return this.request<AdminDispute>(`/admin/disputes/${disputeId}`, {
+      method: "GET",
+    });
+  }
+
+  updateAdminDispute(
+    disputeId: string,
+    payload: {
+      status?: DisputeStatus;
+      assigned_admin_id?: string;
+      internal_admin_notes?: string;
+      additional_info_requested_from?: "OWNER" | "RENTER" | "BOTH";
+      additional_info_prompt?: string;
+      resolution_summary?: string;
+    },
+  ): Promise<AdminDispute> {
+    return this.request<AdminDispute>(`/admin/disputes/${disputeId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  postAdminDisputeMessage(
+    disputeId: string,
+    messageText: string,
+    isInternalAdminNote = false,
+  ): Promise<AdminDispute> {
+    return this.request<AdminDispute>(`/admin/disputes/${disputeId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({
+        message_text: messageText,
+        is_internal_admin_note: isInternalAdminNote,
+      }),
+    });
+  }
+
+  getAdminAuditLogs(): Promise<AdminAuditLog[]> {
+    return this.request<AdminAuditLog[]>("/admin/audit-logs", {
+      method: "GET",
+    });
   }
 }
 

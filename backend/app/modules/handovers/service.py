@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import Settings
 from app.core.deps import ensure_utc
 from app.core.enums import (
+    ConditionStage,
     DeliveryEventType,
     DeliveryLegStatus,
     DeliveryLegType,
@@ -842,6 +843,31 @@ def verify_handover_code(
                 "fulfillment_mode": "DELIVERY",
                 "delivery_job_code": job.job_code,
             },
+        )
+
+    from app.modules.evidence_disputes.evidence_service import sync_checkpoint_on_handover
+
+    if payload.handover_type in (
+        HandoverType.SELF_PICKUP,
+        HandoverType.DELIVERY_PICKUP_DROPOFF,
+    ):
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+        )
+    elif payload.handover_type in (
+        HandoverType.SELF_RETURN,
+        HandoverType.DELIVERY_RETURN_DROPOFF,
+    ):
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.POST_RETURN,
+            actor_id=actor_id,
+            now=now,
         )
 
     db.commit()

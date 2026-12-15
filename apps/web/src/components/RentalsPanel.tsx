@@ -17,6 +17,7 @@ import type {
   RentalAgreement,
   RentalPassTokenResponse,
 } from "@anytime/shared-types";
+import { EvidenceDisputesPanel } from "./EvidenceDisputesPanel";
 
 export interface RentalsPanelProps {
   initialRentalId?: string | null;
@@ -735,6 +736,11 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                   ))}
                 </div>
               </Card>
+
+              <EvidenceDisputesPanel
+                rental={selected}
+                onRentalUpdated={() => void loadRentals()}
+              />
             </div>
           )}
         </div>
