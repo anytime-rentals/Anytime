@@ -715,10 +715,18 @@ function DeliveryPartnerDashboard() {
                               visible_defects_notes:
                                 incidentNotes[job.id] || undefined,
                             });
-                          await client.uploadFileToPresignedUrl(
-                            presigned,
-                            file,
-                          );
+                          try {
+                            await client.uploadFileToPresignedUrl(
+                              presigned,
+                              file,
+                            );
+                          } catch (uploadErr) {
+                            await client.confirmEvidenceUpload(
+                              presigned.evidence_id,
+                              { mark_failed: true },
+                            );
+                            throw uploadErr;
+                          }
                           await client.confirmEvidenceUpload(
                             presigned.evidence_id,
                             {

@@ -77,6 +77,7 @@ export type RentalEventType =
   | "EVIDENCE_CHECKPOINT_SUBMITTED"
   | "EVIDENCE_CHECKPOINT_LOCKED"
   | "EVIDENCE_MISSING_EXCEPTION"
+  | "EVIDENCE_PARTNER_INCIDENT_REPORTED"
   | "REVIEW_SUBMITTED"
   | "DISPUTE_OPENED"
   | "DISPUTE_UPDATED"
@@ -130,6 +131,7 @@ export type EvidenceUploadStatus =
 export type EvidenceMissingReason =
   | "OWNER_MISSING"
   | "RENTER_MISSING"
+  | "BOTH_MISSING"
   | "PARTY_REFUSED"
   | "UPLOAD_FAILED"
   | "CANCELLED_BEFORE_HANDOVER";
@@ -836,6 +838,8 @@ export interface RentalEvidenceCheckpoint {
   max_video_count: number;
   owner_submitted_at?: string | null;
   renter_submitted_at?: string | null;
+  owner_locked_at?: string | null;
+  renter_locked_at?: string | null;
   locked_at?: string | null;
   exception_reason?: EvidenceMissingReason | null;
   exception_reported_by_user_id?: string | null;

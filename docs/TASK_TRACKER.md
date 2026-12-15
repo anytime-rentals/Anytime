@@ -31,6 +31,7 @@ Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Co
 | M4-03 | Replace rental/delivery handover OTPs with **In-App Handover Code** across M3 + M4 & isolate Auth OTPs | Full-Stack / DB | Alembic `20261215_0005`, `handover_verifications`, `auth_otps`, `HandoverVerificationCard` |
 | M5-01 | `PRE_HANDOVER`/`POST_RETURN` checkpoints, private S3/MinIO presigned media storage, reviews, disputes & audit trail | Backend / DB | Alembic `20261215_0006` + live PostgreSQL 16 & MinIO S3 SigV4 verified |
 | M5-02 | `EvidenceDisputesPanel` in `apps/web`, partner incident uploads in `apps/delivery` & disputes/moderation in `apps/admin` | Packages / Frontend | Presigned direct uploads, signed previews, moderation & dispute workflows |
+| M5-03 | Post-audit stage-aware per-party checkpoint locking (`DELIVERY` legs) & missing/cancelled evidence hardening | Full-Stack / DB | Alembic `20261215_0007` (`owner_locked_at`, `renter_locked_at`) + all 4 fulfillment mode tests |
 
 ---
 

@@ -1,6 +1,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -10,11 +11,13 @@ from app.config import Settings
 from app.core.deps import ensure_utc
 from app.core.enums import (
     ConditionStage,
+    DeliveryLegStatus,
     DisputeStatus,
     EvidenceCheckpointStatus,
     EvidenceMissingReason,
     EvidencePartyRole,
     EvidenceUploadStatus,
+    FulfillmentMode,
     ItemMediaType,
     RentalEventType,
     RentalStatus,
@@ -111,6 +114,20 @@ def get_or_create_checkpoint(
     return checkpoint
 
 
+def _is_party_locked(
+    checkpoint: RentalEvidenceCheckpoint,
+    role: EvidencePartyRole,
+) -> bool:
+    """Return True if the full checkpoint or this party's stage window is locked."""
+    if checkpoint.locked_at is not None:
+        return True
+    if role == EvidencePartyRole.OWNER:
+        return checkpoint.owner_locked_at is not None
+    if role == EvidencePartyRole.RENTER:
+        return checkpoint.renter_locked_at is not None
+    return False
+
+
 def serialize_evidence(ev: RentalEvidence) -> dict:
     """Serialize RentalEvidence metadata without exposing storage keys or signed URLs."""
     return {
@@ -182,6 +199,16 @@ def serialize_checkpoint(
         "renter_submitted_at": (
             ensure_utc(checkpoint.renter_submitted_at)
             if checkpoint.renter_submitted_at
+            else None
+        ),
+        "owner_locked_at": (
+            ensure_utc(checkpoint.owner_locked_at)
+            if checkpoint.owner_locked_at
+            else None
+        ),
+        "renter_locked_at": (
+            ensure_utc(checkpoint.renter_locked_at)
+            if checkpoint.renter_locked_at
             else None
         ),
         "locked_at": ensure_utc(checkpoint.locked_at) if checkpoint.locked_at else None,
@@ -347,6 +374,9 @@ def presign_rental_evidence_upload(
             status_code=409,
         )
 
+    submitter_role = (
+        EvidencePartyRole.OWNER if actor_id == rental.owner_id else EvidencePartyRole.RENTER
+    )
     now = datetime.now(UTC)
     _assert_upload_rate_limit(db, user_id=actor_id, settings=settings, now=now)
     config = resolve_evidence_config(db)
@@ -354,12 +384,12 @@ def presign_rental_evidence_upload(
         db, rental_id=rental.id, stage=stage, config=config
     )
 
-    if checkpoint.locked_at is not None and not is_append_only:
+    if _is_party_locked(checkpoint, submitter_role) and not is_append_only:
         raise AnytimeError(
             code="CHECKPOINT_LOCKED",
             message=(
-                f"{stage.value} checkpoint is locked. Submit additional evidence via an "
-                "append-only dispute workflow."
+                f"{stage.value} checkpoint is locked for {submitter_role.value}. "
+                "Submit additional evidence via an append-only dispute workflow."
             ),
             status_code=409,
         )
@@ -385,9 +415,6 @@ def presign_rental_evidence_upload(
                 status_code=409,
             )
 
-    submitter_role = (
-        EvidencePartyRole.OWNER if actor_id == rental.owner_id else EvidencePartyRole.RENTER
-    )
     normalized_mime = _validate_media_and_quotas(
         db,
         checkpoint=checkpoint,
@@ -483,6 +510,15 @@ def presign_delivery_job_evidence_upload(
             code="FORBIDDEN",
             message="Only the assigned delivery partner can submit job incident evidence.",
             status_code=403,
+        )
+    if (
+        job.status == DeliveryLegStatus.CANCELLED.value
+        or job.rental.status == RentalStatus.CANCELLED.value
+    ):
+        raise AnytimeError(
+            code="JOB_CANCELLED",
+            message="Cannot upload incident evidence for a cancelled delivery job.",
+            status_code=409,
         )
 
     stage = (
@@ -644,6 +680,24 @@ def confirm_evidence_upload(
     ev.file_size_bytes = stat.content_length
     ev.upload_status = EvidenceUploadStatus.UPLOADED.value
     ev.uploaded_at = now
+    if ev.delivery_job_id is not None:
+        if ev.checkpoint is not None and (
+            ev.checkpoint.locked_at is not None
+            or ev.checkpoint.status == EvidenceCheckpointStatus.LOCKED.value
+        ):
+            ev.is_locked = True
+        db.add(
+            RentalEvent(
+                rental_id=ev.rental_id,
+                actor_id=actor_id,
+                event_type=RentalEventType.EVIDENCE_PARTNER_INCIDENT_REPORTED.value,
+                metadata_json={
+                    "stage": ev.stage,
+                    "delivery_job_id": str(ev.delivery_job_id),
+                    "evidence_id": str(ev.id),
+                },
+            )
+        )
     db.commit()
     return serialize_evidence(ev)
 
@@ -655,7 +709,7 @@ def delete_evidence_before_lock(
     actor_id: UUID,
     storage: StorageProviderProtocol,
 ) -> dict:
-    """Allow submitter to delete own evidence ONLY before checkpoint lock."""
+    """Allow submitter to delete own evidence ONLY before their checkpoint stage locks."""
     ev = db.scalar(
         select(RentalEvidence)
         .options(selectinload(RentalEvidence.checkpoint))
@@ -672,11 +726,11 @@ def delete_evidence_before_lock(
             message="You cannot delete another party's condition evidence.",
             status_code=403,
         )
-    if (
-        ev.is_locked
-        or ev.is_append_only
-        or (ev.checkpoint is not None and ev.checkpoint.locked_at is not None)
-    ):
+    party_locked = (
+        ev.checkpoint is not None
+        and _is_party_locked(ev.checkpoint, EvidencePartyRole(ev.submitter_role))
+    )
+    if ev.is_locked or ev.is_append_only or party_locked:
         raise AnytimeError(
             code="EVIDENCE_LOCKED",
             message="Evidence belongs to a locked checkpoint or dispute and cannot be deleted.",
@@ -770,12 +824,16 @@ def list_rental_checkpoints(
         )
 
     config = resolve_evidence_config(db)
-    get_or_create_checkpoint(
+    pre_cp = get_or_create_checkpoint(
         db, rental_id=rental.id, stage=ConditionStage.PRE_HANDOVER, config=config
     )
-    get_or_create_checkpoint(
+    post_cp = get_or_create_checkpoint(
         db, rental_id=rental.id, stage=ConditionStage.POST_RETURN, config=config
     )
+    if rental.status == RentalStatus.CANCELLED.value:
+        cancel_checkpoints_for_rental(db, rental=rental)
+    else:
+        _ = (pre_cp, post_cp)
     db.commit()
     refreshed = list(
         db.scalars(
@@ -820,6 +878,161 @@ def list_job_partner_evidence(
     return [serialize_evidence(ev) for ev in items]
 
 
+def _lock_party_evidence_items(
+    db: Session,
+    *,
+    checkpoint_id: UUID,
+    roles: set[str],
+) -> None:
+    for item in db.scalars(
+        select(RentalEvidence).where(
+            RentalEvidence.checkpoint_id == checkpoint_id,
+            RentalEvidence.is_append_only.is_(False),
+            RentalEvidence.submitter_role.in_(roles),
+        )
+    ).all():
+        item.is_locked = True
+
+
+def _apply_stage_locks(
+    db: Session,
+    *,
+    rental: Rental,
+    checkpoint: RentalEvidenceCheckpoint,
+    actor_id: UUID,
+    now: datetime,
+    lock_owner: bool,
+    lock_renter: bool,
+) -> None:
+    """Lock Owner and/or Renter checkpoint windows without hiding missing submissions."""
+    if lock_owner and checkpoint.owner_locked_at is None:
+        checkpoint.owner_locked_at = now
+        _lock_party_evidence_items(
+            db, checkpoint_id=checkpoint.id, roles={EvidencePartyRole.OWNER.value}
+        )
+        if checkpoint.owner_submitted_at is None:
+            checkpoint.status = EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+            if checkpoint.exception_reason == EvidenceMissingReason.RENTER_MISSING.value:
+                checkpoint.exception_reason = EvidenceMissingReason.BOTH_MISSING.value
+            elif not checkpoint.exception_reason:
+                checkpoint.exception_reason = EvidenceMissingReason.OWNER_MISSING.value
+            db.add(
+                RentalEvent(
+                    rental_id=rental.id,
+                    actor_id=actor_id,
+                    event_type=RentalEventType.EVIDENCE_MISSING_EXCEPTION.value,
+                    from_status=rental.status,
+                    to_status=rental.status,
+                    metadata_json={
+                        "stage": checkpoint.stage,
+                        "locked_party": "OWNER",
+                        "reason": checkpoint.exception_reason,
+                        "owner_submitted": False,
+                        "renter_submitted": checkpoint.renter_submitted_at is not None,
+                    },
+                )
+            )
+        elif not (lock_renter and checkpoint.renter_locked_at is None):
+            db.add(
+                RentalEvent(
+                    rental_id=rental.id,
+                    actor_id=actor_id,
+                    event_type=RentalEventType.EVIDENCE_CHECKPOINT_LOCKED.value,
+                    from_status=rental.status,
+                    to_status=rental.status,
+                    metadata_json={
+                        "stage": checkpoint.stage,
+                        "locked_party": "OWNER",
+                    },
+                )
+            )
+
+    if lock_renter and checkpoint.renter_locked_at is None:
+        checkpoint.renter_locked_at = now
+        _lock_party_evidence_items(
+            db, checkpoint_id=checkpoint.id, roles={EvidencePartyRole.RENTER.value}
+        )
+        if checkpoint.renter_submitted_at is None:
+            checkpoint.status = EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+            if checkpoint.exception_reason == EvidenceMissingReason.OWNER_MISSING.value:
+                checkpoint.exception_reason = EvidenceMissingReason.BOTH_MISSING.value
+            elif not checkpoint.exception_reason:
+                checkpoint.exception_reason = EvidenceMissingReason.RENTER_MISSING.value
+            db.add(
+                RentalEvent(
+                    rental_id=rental.id,
+                    actor_id=actor_id,
+                    event_type=RentalEventType.EVIDENCE_MISSING_EXCEPTION.value,
+                    from_status=rental.status,
+                    to_status=rental.status,
+                    metadata_json={
+                        "stage": checkpoint.stage,
+                        "locked_party": "RENTER",
+                        "reason": checkpoint.exception_reason,
+                        "owner_submitted": checkpoint.owner_submitted_at is not None,
+                        "renter_submitted": False,
+                    },
+                )
+            )
+        elif not (lock_owner and checkpoint.locked_at is None):
+            db.add(
+                RentalEvent(
+                    rental_id=rental.id,
+                    actor_id=actor_id,
+                    event_type=RentalEventType.EVIDENCE_CHECKPOINT_LOCKED.value,
+                    from_status=rental.status,
+                    to_status=rental.status,
+                    metadata_json={
+                        "stage": checkpoint.stage,
+                        "locked_party": "RENTER",
+                    },
+                )
+            )
+
+    if (
+        checkpoint.owner_locked_at is not None
+        and checkpoint.renter_locked_at is not None
+        and checkpoint.locked_at is None
+    ):
+        checkpoint.locked_at = now
+        _lock_party_evidence_items(
+            db,
+            checkpoint_id=checkpoint.id,
+            roles={
+                EvidencePartyRole.OWNER.value,
+                EvidencePartyRole.RENTER.value,
+                EvidencePartyRole.DELIVERY_PARTNER.value,
+            },
+        )
+        owner_ok = checkpoint.owner_submitted_at is not None
+        renter_ok = checkpoint.renter_submitted_at is not None
+        if (
+            owner_ok
+            and renter_ok
+            and checkpoint.status != EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+        ):
+            checkpoint.status = EvidenceCheckpointStatus.LOCKED.value
+            db.add(
+                RentalEvent(
+                    rental_id=rental.id,
+                    actor_id=actor_id,
+                    event_type=RentalEventType.EVIDENCE_CHECKPOINT_LOCKED.value,
+                    from_status=rental.status,
+                    to_status=rental.status,
+                    metadata_json={"stage": checkpoint.stage},
+                )
+            )
+        else:
+            checkpoint.status = EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+            if not checkpoint.exception_reason:
+                if not owner_ok and renter_ok:
+                    checkpoint.exception_reason = EvidenceMissingReason.OWNER_MISSING.value
+                elif owner_ok and not renter_ok:
+                    checkpoint.exception_reason = EvidenceMissingReason.RENTER_MISSING.value
+                else:
+                    checkpoint.exception_reason = EvidenceMissingReason.BOTH_MISSING.value
+
+
 def confirm_evidence_checkpoint(
     db: Session,
     *,
@@ -839,20 +1052,27 @@ def confirm_evidence_checkpoint(
             message="Only rental participants can confirm condition evidence checkpoints.",
             status_code=403,
         )
+    if rental.status == RentalStatus.CANCELLED.value:
+        raise AnytimeError(
+            code="RENTAL_CANCELLED",
+            message="Cannot confirm condition evidence on a cancelled rental.",
+            status_code=409,
+        )
 
     config = resolve_evidence_config(db)
     checkpoint = get_or_create_checkpoint(
         db, rental_id=rental.id, stage=stage, config=config
     )
-    if checkpoint.locked_at is not None:
+    is_owner = actor_id == rental.owner_id
+    party_role = EvidencePartyRole.OWNER if is_owner else EvidencePartyRole.RENTER
+    if _is_party_locked(checkpoint, party_role):
         raise AnytimeError(
             code="CHECKPOINT_LOCKED",
-            message=f"{stage.value} evidence checkpoint is already locked.",
+            message=f"{stage.value} evidence checkpoint is already locked for {party_role.value}.",
             status_code=409,
         )
 
-    is_owner = actor_id == rental.owner_id
-    role_val = EvidencePartyRole.OWNER.value if is_owner else EvidencePartyRole.RENTER.value
+    role_val = party_role.value
     uploaded_photos = (
         db.scalar(
             select(func.count(RentalEvidence.id)).where(
@@ -882,9 +1102,6 @@ def confirm_evidence_checkpoint(
     else:
         checkpoint.renter_submitted_at = checkpoint.renter_submitted_at or now
 
-    if checkpoint.owner_submitted_at and checkpoint.renter_submitted_at:
-        checkpoint.status = EvidenceCheckpointStatus.SUBMITTED.value
-
     db.add(
         RentalEvent(
             rental_id=rental.id,
@@ -895,6 +1112,37 @@ def confirm_evidence_checkpoint(
             metadata_json={"stage": stage.value, "submitter_role": role_val},
         )
     )
+
+    delivery_dropoff_already_completed = (
+        stage == ConditionStage.PRE_HANDOVER
+        and not is_owner
+        and rental.pickup_mode == FulfillmentMode.DELIVERY.value
+        and rental.pickup_verified_at is not None
+    ) or (
+        stage == ConditionStage.POST_RETURN
+        and is_owner
+        and rental.return_mode == FulfillmentMode.DELIVERY.value
+        and rental.return_verified_at is not None
+    )
+
+    if (
+        checkpoint.owner_submitted_at
+        and checkpoint.renter_submitted_at
+        and checkpoint.status != EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+    ):
+        checkpoint.status = EvidenceCheckpointStatus.SUBMITTED.value
+
+    if delivery_dropoff_already_completed:
+        _apply_stage_locks(
+            db,
+            rental=rental,
+            checkpoint=checkpoint,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=is_owner or checkpoint.owner_locked_at is not None,
+            lock_renter=(not is_owner) or checkpoint.renter_locked_at is not None,
+        )
+
     db.commit()
 
     reloaded = db.scalar(
@@ -926,6 +1174,12 @@ def record_missing_evidence_exception(
             code="FORBIDDEN",
             message="Only rental participants can record a checkpoint exception.",
             status_code=403,
+        )
+    if rental.status == RentalStatus.CANCELLED.value:
+        raise AnytimeError(
+            code="RENTAL_CANCELLED",
+            message="Rental is cancelled; checkpoints are already closed.",
+            status_code=409,
         )
 
     config = resolve_evidence_config(db)
@@ -972,8 +1226,11 @@ def sync_checkpoint_on_handover(
     stage: ConditionStage,
     actor_id: UUID,
     now: datetime,
+    lock_owner: bool = True,
+    lock_renter: bool = True,
+    defer_role: Literal[EvidencePartyRole.OWNER, EvidencePartyRole.RENTER] | None = None,
 ) -> None:
-    """Lock checkpoint on handover without ever fabricating missing submissions."""
+    """Lock handover participant windows cleanly without starving receiving parties."""
     config = resolve_evidence_config(db)
     checkpoint = get_or_create_checkpoint(
         db, rental_id=rental.id, stage=stage, config=config
@@ -981,68 +1238,47 @@ def sync_checkpoint_on_handover(
     if checkpoint.locked_at is not None:
         return
 
-    checkpoint.locked_at = now
-    for item in db.scalars(
-        select(RentalEvidence).where(
-            RentalEvidence.checkpoint_id == checkpoint.id,
-            RentalEvidence.is_append_only.is_(False),
-        )
-    ).all():
-        item.is_locked = True
+    effective_lock_owner = lock_owner
+    effective_lock_renter = lock_renter
+    if defer_role == EvidencePartyRole.RENTER and checkpoint.renter_submitted_at is None:
+        effective_lock_renter = False
+    elif defer_role == EvidencePartyRole.OWNER and checkpoint.owner_submitted_at is None:
+        effective_lock_owner = False
 
-    owner_ok = checkpoint.owner_submitted_at is not None
-    renter_ok = checkpoint.renter_submitted_at is not None
-    if owner_ok and renter_ok:
-        checkpoint.status = EvidenceCheckpointStatus.LOCKED.value
-        db.add(
-            RentalEvent(
-                rental_id=rental.id,
-                actor_id=actor_id,
-                event_type=RentalEventType.EVIDENCE_CHECKPOINT_LOCKED.value,
-                from_status=rental.status,
-                to_status=rental.status,
-                metadata_json={"stage": stage.value},
-            )
-        )
-    else:
-        checkpoint.status = EvidenceCheckpointStatus.MISSING_EXCEPTION.value
-        if not checkpoint.exception_reason:
-            if not owner_ok and renter_ok:
-                checkpoint.exception_reason = EvidenceMissingReason.OWNER_MISSING.value
-            elif owner_ok and not renter_ok:
-                checkpoint.exception_reason = EvidenceMissingReason.RENTER_MISSING.value
-            else:
-                checkpoint.exception_reason = EvidenceMissingReason.PARTY_REFUSED.value
-        db.add(
-            RentalEvent(
-                rental_id=rental.id,
-                actor_id=actor_id,
-                event_type=RentalEventType.EVIDENCE_MISSING_EXCEPTION.value,
-                from_status=rental.status,
-                to_status=rental.status,
-                metadata_json={
-                    "stage": stage.value,
-                    "reason": checkpoint.exception_reason,
-                    "owner_submitted": owner_ok,
-                    "renter_submitted": renter_ok,
-                },
-            )
-        )
+    _apply_stage_locks(
+        db,
+        rental=rental,
+        checkpoint=checkpoint,
+        actor_id=actor_id,
+        now=now,
+        lock_owner=effective_lock_owner,
+        lock_renter=effective_lock_renter,
+    )
 
 
 def cancel_checkpoints_for_rental(db: Session, *, rental: Rental) -> None:
-    """Mark open checkpoints CANCELLED when a rental is cancelled prior to handover."""
-    checkpoints = list(
-        db.scalars(
-            select(RentalEvidenceCheckpoint).where(
-                RentalEvidenceCheckpoint.rental_id == rental.id,
-                RentalEvidenceCheckpoint.locked_at.is_(None),
+    """Mark PRE_HANDOVER & POST_RETURN checkpoints CANCELLED when cancelled prior to handover."""
+    config = resolve_evidence_config(db)
+    now = datetime.now(UTC)
+    for stage in (ConditionStage.PRE_HANDOVER, ConditionStage.POST_RETURN):
+        cp = get_or_create_checkpoint(
+            db, rental_id=rental.id, stage=stage, config=config
+        )
+        if cp.locked_at is None:
+            cp.status = EvidenceCheckpointStatus.CANCELLED.value
+            cp.exception_reason = EvidenceMissingReason.CANCELLED_BEFORE_HANDOVER.value
+            cp.owner_locked_at = cp.owner_locked_at or now
+            cp.renter_locked_at = cp.renter_locked_at or now
+            cp.locked_at = now
+            _lock_party_evidence_items(
+                db,
+                checkpoint_id=cp.id,
+                roles={
+                    EvidencePartyRole.OWNER.value,
+                    EvidencePartyRole.RENTER.value,
+                    EvidencePartyRole.DELIVERY_PARTNER.value,
+                },
             )
-        ).all()
-    )
-    for cp in checkpoints:
-        cp.status = EvidenceCheckpointStatus.CANCELLED.value
-        cp.exception_reason = EvidenceMissingReason.CANCELLED_BEFORE_HANDOVER.value
 
 
 def cleanup_expired_evidence_uploads(

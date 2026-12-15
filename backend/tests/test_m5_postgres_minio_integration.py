@@ -221,9 +221,10 @@ def test_postgres_minio_m5_presigned_upload_download_checkpoint_review_dispute()
             f"/api/v1/evidence/rentals/{rental_id}/checkpoints",
             headers={"Authorization": f"Bearer {owner_token}"},
         ).json()
-        assert next(c for c in cps if c["stage"] == "PRE_HANDOVER")["status"] == (
-            EvidenceCheckpointStatus.LOCKED.value
-        )
+        pre_cp = next(c for c in cps if c["stage"] == "PRE_HANDOVER")
+        assert pre_cp["status"] == EvidenceCheckpointStatus.LOCKED.value
+        assert pre_cp["owner_locked_at"] is not None
+        assert pre_cp["renter_locked_at"] is not None
 
         g_ret = client.post(
             "/api/v1/handovers/generate",

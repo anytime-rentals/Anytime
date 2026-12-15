@@ -13,6 +13,7 @@ from app.core.enums import (
     DeliveryEventType,
     DeliveryLegStatus,
     DeliveryLegType,
+    EvidencePartyRole,
     FulfillmentMode,
     HandoverType,
     HandoverVerificationStatus,
@@ -847,27 +848,94 @@ def verify_handover_code(
 
     from app.modules.evidence_disputes.evidence_service import sync_checkpoint_on_handover
 
-    if payload.handover_type in (
-        HandoverType.SELF_PICKUP,
-        HandoverType.DELIVERY_PICKUP_DROPOFF,
-    ):
+    if payload.handover_type == HandoverType.SELF_PICKUP:
         sync_checkpoint_on_handover(
             db,
             rental=rental,
             stage=ConditionStage.PRE_HANDOVER,
             actor_id=actor_id,
             now=now,
+            lock_owner=True,
+            lock_renter=True,
         )
-    elif payload.handover_type in (
-        HandoverType.SELF_RETURN,
-        HandoverType.DELIVERY_RETURN_DROPOFF,
-    ):
+    elif payload.handover_type == HandoverType.DELIVERY_PICKUP_COLLECTION:
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=False,
+        )
+    elif payload.handover_type == HandoverType.DELIVERY_PICKUP_DROPOFF:
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=True,
+            defer_role=EvidencePartyRole.RENTER,
+        )
+    elif payload.handover_type == HandoverType.SELF_RETURN:
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=True,
+        )
         sync_checkpoint_on_handover(
             db,
             rental=rental,
             stage=ConditionStage.POST_RETURN,
             actor_id=actor_id,
             now=now,
+            lock_owner=True,
+            lock_renter=True,
+        )
+    elif payload.handover_type == HandoverType.DELIVERY_RETURN_COLLECTION:
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=True,
+        )
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.POST_RETURN,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=False,
+            lock_renter=True,
+        )
+    elif payload.handover_type == HandoverType.DELIVERY_RETURN_DROPOFF:
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.PRE_HANDOVER,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=True,
+        )
+        sync_checkpoint_on_handover(
+            db,
+            rental=rental,
+            stage=ConditionStage.POST_RETURN,
+            actor_id=actor_id,
+            now=now,
+            lock_owner=True,
+            lock_renter=True,
+            defer_role=EvidencePartyRole.OWNER,
         )
 
     db.commit()

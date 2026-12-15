@@ -133,6 +133,8 @@ class RentalEvidenceCheckpointOut(BaseModel):
     max_video_count: int
     owner_submitted_at: datetime | None = None
     renter_submitted_at: datetime | None = None
+    owner_locked_at: datetime | None = None
+    renter_locked_at: datetime | None = None
     locked_at: datetime | None = None
     exception_reason: EvidenceMissingReason | None = None
     exception_reported_by_user_id: UUID | None = None

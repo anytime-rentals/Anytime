@@ -337,6 +337,9 @@ export function EvidenceDisputesPanel({
             const myConfirmed = isOwner
               ? !!cp.owner_submitted_at
               : !!cp.renter_submitted_at;
+            const myLocked =
+              !!cp.locked_at ||
+              (isOwner ? !!cp.owner_locked_at : !!cp.renter_locked_at);
             return (
               <div
                 key={cp.id}
@@ -360,9 +363,22 @@ export function EvidenceDisputesPanel({
                 </div>
                 <p className="mt-1 text-xs text-[#34495E]">
                   Owner Photos: {cp.owner_uploaded_photos}/{cp.min_photo_count}+{" "}
-                  {cp.owner_submitted_at ? "(Confirmed)" : "(Pending)"} • Renter
-                  Photos: {cp.renter_uploaded_photos}/{cp.min_photo_count}+{" "}
-                  {cp.renter_submitted_at ? "(Confirmed)" : "(Pending)"}
+                  {cp.owner_submitted_at
+                    ? cp.owner_locked_at
+                      ? "(Confirmed & Locked)"
+                      : "(Confirmed)"
+                    : cp.owner_locked_at
+                      ? "(Locked — Missing)"
+                      : "(Pending)"}{" "}
+                  • Renter Photos: {cp.renter_uploaded_photos}/
+                  {cp.min_photo_count}+{" "}
+                  {cp.renter_submitted_at
+                    ? cp.renter_locked_at
+                      ? "(Confirmed & Locked)"
+                      : "(Confirmed)"
+                    : cp.renter_locked_at
+                      ? "(Locked — Missing)"
+                      : "(Pending)"}
                 </p>
                 {cp.exception_reason && (
                   <p className="mt-1 text-xs text-[#B9382C]">
@@ -417,7 +433,7 @@ export function EvidenceDisputesPanel({
                           {ev.submitted_by_user_id === user.id &&
                             !ev.is_locked &&
                             !ev.is_append_only &&
-                            !cp.locked_at && (
+                            !myLocked && (
                               <Button
                                 variant="outline"
                                 disabled={acting}
@@ -452,7 +468,7 @@ export function EvidenceDisputesPanel({
 
                 {!cp.locked_at && rental.status !== "CANCELLED" && (
                   <div className="mt-3 flex flex-wrap items-end gap-2">
-                    {!myConfirmed && (
+                    {!myConfirmed && !myLocked && (
                       <Button
                         variant="accent"
                         disabled={acting}

@@ -93,8 +93,8 @@
 ### Condition Evidence, Reviews, Disputes & Moderation (Implemented in M5)
 - **`evidence_requirement_configs`**
   - `id` (UUID PK), `code` (unique, seeded `DEFAULT_EVIDENCE_POLICY`), `name`, `min_photo_count`, `max_photo_count`, `max_video_count`, `max_file_size_bytes`, `allowed_mime_types_json`, `upload_expiry_seconds`, `is_default`, `is_active`
-- **`rental_evidence_checkpoints`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `stage` (`PRE_HANDOVER | POST_RETURN`), `status` (`OPEN | SUBMITTED | LOCKED | MISSING_EXCEPTION | CANCELLED`), `config_code`, `owner_submitted_at`, `renter_submitted_at`, `locked_at`, `exception_reason`, `exception_reported_by_user_id`, `exception_notes`; unique `(rental_id, stage)`
+- **`rental_evidence_checkpoints`** *(Stage-aware per-party lock columns `owner_locked_at`, `renter_locked_at` added in migration `20261215_0007`)*
+  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `stage` (`PRE_HANDOVER | POST_RETURN`), `status` (`OPEN | SUBMITTED | LOCKED | MISSING_EXCEPTION | CANCELLED`), `config_code`, `owner_submitted_at`, `renter_submitted_at`, `owner_locked_at`, `renter_locked_at`, `locked_at`, `exception_reason`, `exception_reported_by_user_id`, `exception_notes`; unique `(rental_id, stage)`
 - **`rental_evidence`** (metadata in PostgreSQL, binaries in private MinIO S3 bucket)
   - `id` (UUID PK), `rental_id`, `checkpoint_id`, `delivery_job_id` (nullable FK for `DELIVERY_PARTNER` incident media), `submitted_by_user_id`, `submitter_role` (`OWNER | RENTER | DELIVERY_PARTNER | ADMIN`), `stage`, `media_type` (`IMAGE | VIDEO`), `object_key` (unique safe server key), `safe_filename`, `mime_type`, `file_size_bytes` (`>= 0`), `upload_status` (`PENDING_UPLOAD | UPLOADED | FAILED | DELETED | EXPIRED`), `upload_expires_at`, `uploaded_at`, `captured_at`, `description`, `condition_notes`, `accessories_notes`, `visible_defects_notes`, `is_append_only`, `is_locked`, `deleted_at`
 - **`rental_reviews`** & **`review_reports`**

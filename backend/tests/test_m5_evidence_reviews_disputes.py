@@ -12,7 +12,9 @@ from app.core.enums import (
     DisputeStatus,
     EvidenceCheckpointStatus,
     EvidenceMissingReason,
+    EvidenceUploadStatus,
     HandoverType,
+    RentalEventType,
     RentalStatus,
     ReviewModerationStatus,
     UserRole,
@@ -858,3 +860,583 @@ def test_reviews_moderation_and_full_dispute_lifecycle(
         ).all()
     )
     assert len(audits) >= 2
+
+
+def _setup_approved_partner(
+    client: TestClient, *, db_session: Session, email: str
+) -> str:
+    admin_token = _login_admin(client, db_session)
+    partner = _register_partner(client, email, "Audit Courier")
+    assert (
+        client.patch(
+            f"/api/v1/admin/delivery-partners/{partner['user']['id']}/status",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"approval_status": DeliveryApprovalStatus.APPROVED.value},
+        ).status_code
+        == 200
+    )
+    return partner["tokens"]["access_token"]
+
+
+def _run_delivery_leg(
+    client: TestClient,
+    *,
+    rental_id: str,
+    job_id: str,
+    partner_token: str,
+    collection_verifier_token: str,
+    dropoff_code_receiver_token: str,
+    collection_type: HandoverType,
+    dropoff_type: HandoverType,
+) -> None:
+    assert (
+        client.post(
+            f"/api/v1/delivery/jobs/{job_id}/accept",
+            headers={"Authorization": f"Bearer {partner_token}"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/delivery/jobs/{job_id}/en-route-pickup",
+            headers={"Authorization": f"Bearer {partner_token}"},
+        ).status_code
+        == 200
+    )
+    col_code = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": job_id,
+            "handover_type": collection_type.value,
+        },
+    ).json()["handover_code"]
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {collection_verifier_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": collection_type.value,
+                "handover_code": col_code,
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/delivery/jobs/{job_id}/in-transit",
+            headers={"Authorization": f"Bearer {partner_token}"},
+        ).status_code
+        == 200
+    )
+    drop_code = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {dropoff_code_receiver_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": job_id,
+            "handover_type": dropoff_type.value,
+        },
+    ).json()["handover_code"]
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {partner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": dropoff_type.value,
+                "handover_code": drop_code,
+            },
+        ).status_code
+        == 200
+    )
+
+
+def test_stage_aware_checkpoint_locks_across_all_delivery_combinations(
+    client: TestClient,
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    """Verify both Owner and Renter get evidence opportunities across DELIVERY legs."""
+    test_settings.storage_backend_mode = "memory"
+    partner_token = _setup_approved_partner(
+        client, db_session=db_session, email="stage_partner@example.com"
+    )
+    owner = _register_standard(client, "stage_owner@example.com", "Stage Owner")
+    renter = _register_standard(client, "stage_renter@example.com", "Stage Renter")
+    owner_token = owner["tokens"]["access_token"]
+    renter_token = renter["tokens"]["access_token"]
+
+    # 1) DELIVERY + DELIVERY: both pickup and return have 2 physical handovers each.
+    conf_dd = _create_rental(
+        client,
+        owner_token=owner_token,
+        renter_token=renter_token,
+        pickup_mode="DELIVERY",
+        return_mode="DELIVERY",
+    )
+    rental_dd = conf_dd["rental"]["id"]
+    jobs_dd = client.get(
+        f"/api/v1/delivery/rentals/{rental_dd}/jobs",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    pickup_job = next(j for j in jobs_dd if j["leg_type"] == "PICKUP")
+    return_job = next(j for j in jobs_dd if j["leg_type"] == "RETURN")
+
+    # Owner submits PRE_HANDOVER before handing to delivery partner.
+    owner_pre = _upload_and_confirm_evidence(
+        client,
+        token=owner_token,
+        rental_id=rental_dd,
+        stage="PRE_HANDOVER",
+        settings=test_settings,
+        filename="dd_owner_pre.jpg",
+    )
+    assert (
+        client.post(
+            f"/api/v1/evidence/rentals/{rental_dd}/checkpoints/PRE_HANDOVER/confirm",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        ).status_code
+        == 200
+    )
+
+    # Partner collects pickup item -> Owner locks, Renter stays OPEN!
+    client.post(
+        f"/api/v1/delivery/jobs/{pickup_job['id']}/accept",
+        headers={"Authorization": f"Bearer {partner_token}"},
+    )
+    client.post(
+        f"/api/v1/delivery/jobs/{pickup_job['id']}/en-route-pickup",
+        headers={"Authorization": f"Bearer {partner_token}"},
+    )
+    col_code = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_dd,
+            "delivery_job_id": pickup_job["id"],
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+        },
+    ).json()["handover_code"]
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_dd,
+                "delivery_job_id": pickup_job["id"],
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                "handover_code": col_code,
+            },
+        ).status_code
+        == 200
+    )
+
+    # Owner cannot delete or upload pre-handover anymore; checkpoint is NOT locked for Renter.
+    assert (
+        client.delete(
+            f"/api/v1/evidence/{owner_pre['id']}",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        ).status_code
+        == 409
+    )
+    cps = client.get(
+        f"/api/v1/evidence/rentals/{rental_dd}/checkpoints",
+        headers={"Authorization": f"Bearer {renter_token}"},
+    ).json()
+    pre_cp = next(c for c in cps if c["stage"] == "PRE_HANDOVER")
+    assert pre_cp["owner_locked_at"] is not None
+    assert pre_cp["renter_locked_at"] is None
+    assert pre_cp["locked_at"] is None
+    assert pre_cp["status"] == EvidenceCheckpointStatus.OPEN.value
+
+    # Partner delivers to Renter -> Rental becomes ACTIVE; Renter STILL gets PRE_HANDOVER window!
+    client.post(
+        f"/api/v1/delivery/jobs/{pickup_job['id']}/in-transit",
+        headers={"Authorization": f"Bearer {partner_token}"},
+    )
+    drop_code = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_dd,
+            "delivery_job_id": pickup_job["id"],
+            "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+        },
+    ).json()["handover_code"]
+    drop_res = client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_dd,
+            "delivery_job_id": pickup_job["id"],
+            "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+            "handover_code": drop_code,
+        },
+    )
+    assert drop_res.status_code == 200
+    assert (
+        client.get(
+            f"/api/v1/rentals/{rental_dd}",
+            headers={"Authorization": f"Bearer {renter_token}"},
+        ).json()["status"]
+        == RentalStatus.ACTIVE.value
+    )
+
+    # Renter inspects received item & confirms PRE_HANDOVER -> now PRE_HANDOVER locks cleanly!
+    _upload_and_confirm_evidence(
+        client,
+        token=renter_token,
+        rental_id=rental_dd,
+        stage="PRE_HANDOVER",
+        settings=test_settings,
+        filename="dd_renter_pre.jpg",
+    )
+    renter_pre_cp = client.post(
+        f"/api/v1/evidence/rentals/{rental_dd}/checkpoints/PRE_HANDOVER/confirm",
+        headers={"Authorization": f"Bearer {renter_token}"},
+    ).json()
+    assert renter_pre_cp["status"] == EvidenceCheckpointStatus.LOCKED.value
+    assert renter_pre_cp["renter_locked_at"] is not None
+    assert renter_pre_cp["locked_at"] is not None
+
+    # Renter submits POST_RETURN before courier collects return, Owner inspects AFTER dropoff!
+    _upload_and_confirm_evidence(
+        client,
+        token=renter_token,
+        rental_id=rental_dd,
+        stage="POST_RETURN",
+        settings=test_settings,
+        filename="dd_renter_post.jpg",
+    )
+    client.post(
+        f"/api/v1/evidence/rentals/{rental_dd}/checkpoints/POST_RETURN/confirm",
+        headers={"Authorization": f"Bearer {renter_token}"},
+    )
+    _run_delivery_leg(
+        client,
+        rental_id=rental_dd,
+        job_id=return_job["id"],
+        partner_token=partner_token,
+        collection_verifier_token=renter_token,
+        dropoff_code_receiver_token=owner_token,
+        collection_type=HandoverType.DELIVERY_RETURN_COLLECTION,
+        dropoff_type=HandoverType.DELIVERY_RETURN_DROPOFF,
+    )
+
+    # Rental is RETURNED; Renter is locked on POST_RETURN, Owner STILL gets inspection window!
+    cps_after_ret = client.get(
+        f"/api/v1/evidence/rentals/{rental_dd}/checkpoints",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    post_cp = next(c for c in cps_after_ret if c["stage"] == "POST_RETURN")
+    assert post_cp["renter_locked_at"] is not None
+    assert post_cp["owner_locked_at"] is None
+    assert post_cp["status"] == EvidenceCheckpointStatus.OPEN.value
+
+    _upload_and_confirm_evidence(
+        client,
+        token=owner_token,
+        rental_id=rental_dd,
+        stage="POST_RETURN",
+        settings=test_settings,
+        filename="dd_owner_post.jpg",
+    )
+    final_post = client.post(
+        f"/api/v1/evidence/rentals/{rental_dd}/checkpoints/POST_RETURN/confirm",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    assert final_post["status"] == EvidenceCheckpointStatus.LOCKED.value
+    assert final_post["owner_locked_at"] is not None
+    assert final_post["locked_at"] is not None
+
+    # 2) DELIVERY + SELF & SELF + DELIVERY spot-check:
+    # DELIVERY + SELF with Owner missing PRE_HANDOVER -> Owner locks as MISSING_EXCEPTION,
+    # Renter still submits after delivery, checkpoint stays MISSING_EXCEPTION (never LOCKED!).
+    conf_ds = _create_rental(
+        client,
+        owner_token=owner_token,
+        renter_token=renter_token,
+        pickup_mode="DELIVERY",
+        return_mode="SELF",
+    )
+    rental_ds = conf_ds["rental"]["id"]
+    job_ds = client.get(
+        f"/api/v1/delivery/rentals/{rental_ds}/jobs",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()[0]
+    _run_delivery_leg(
+        client,
+        rental_id=rental_ds,
+        job_id=job_ds["id"],
+        partner_token=partner_token,
+        collection_verifier_token=owner_token,
+        dropoff_code_receiver_token=renter_token,
+        collection_type=HandoverType.DELIVERY_PICKUP_COLLECTION,
+        dropoff_type=HandoverType.DELIVERY_PICKUP_DROPOFF,
+    )
+    _upload_and_confirm_evidence(
+        client,
+        token=renter_token,
+        rental_id=rental_ds,
+        stage="PRE_HANDOVER",
+        settings=test_settings,
+        filename="ds_renter_pre.jpg",
+    )
+    ds_pre_after = client.post(
+        f"/api/v1/evidence/rentals/{rental_ds}/checkpoints/PRE_HANDOVER/confirm",
+        headers={"Authorization": f"Bearer {renter_token}"},
+    ).json()
+    assert ds_pre_after["status"] == EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+    assert ds_pre_after["exception_reason"] == EvidenceMissingReason.OWNER_MISSING.value
+    assert ds_pre_after["locked_at"] is not None
+
+    # SELF + DELIVERY: SELF pickup locks immediately; DELIVERY return lets Owner inspect after.
+    conf_sd = _create_rental(
+        client,
+        owner_token=owner_token,
+        renter_token=renter_token,
+        pickup_mode="SELF",
+        return_mode="DELIVERY",
+    )
+    rental_sd = conf_sd["rental"]["id"]
+    pass_sd = conf_sd["rental_pass_token"]
+    ret_job_sd = client.get(
+        f"/api/v1/delivery/rentals/{rental_sd}/jobs",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()[0]
+    g_sd_pick = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_sd,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_sd,
+        },
+    ).json()["handover_code"]
+    client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_sd,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": g_sd_pick,
+            "rental_pass_token": pass_sd,
+        },
+    )
+    sd_pre = next(
+        c
+        for c in client.get(
+            f"/api/v1/evidence/rentals/{rental_sd}/checkpoints",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        ).json()
+        if c["stage"] == "PRE_HANDOVER"
+    )
+    assert sd_pre["status"] == EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+    assert sd_pre["exception_reason"] == EvidenceMissingReason.BOTH_MISSING.value
+
+    _run_delivery_leg(
+        client,
+        rental_id=rental_sd,
+        job_id=ret_job_sd["id"],
+        partner_token=partner_token,
+        collection_verifier_token=renter_token,
+        dropoff_code_receiver_token=owner_token,
+        collection_type=HandoverType.DELIVERY_RETURN_COLLECTION,
+        dropoff_type=HandoverType.DELIVERY_RETURN_DROPOFF,
+    )
+    _upload_and_confirm_evidence(
+        client,
+        token=owner_token,
+        rental_id=rental_sd,
+        stage="POST_RETURN",
+        settings=test_settings,
+        filename="sd_owner_post.jpg",
+    )
+    sd_post_after = client.post(
+        f"/api/v1/evidence/rentals/{rental_sd}/checkpoints/POST_RETURN/confirm",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    assert sd_post_after["status"] == EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+    assert sd_post_after["exception_reason"] == EvidenceMissingReason.RENTER_MISSING.value
+    assert sd_post_after["locked_at"] is not None
+
+
+def test_missing_evidence_exceptions_failures_incidents_and_cancellation(
+    client: TestClient,
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    """Verify Priority 2: refusal, failed uploads, partner incidents, and cancellation."""
+    test_settings.storage_backend_mode = "memory"
+    partner_token = _setup_approved_partner(
+        client, db_session=db_session, email="p2_partner@example.com"
+    )
+    owner = _register_standard(client, "p2_owner@example.com", "P2 Owner")
+    renter = _register_standard(client, "p2_renter@example.com", "P2 Renter")
+    owner_token = owner["tokens"]["access_token"]
+    renter_token = renter["tokens"]["access_token"]
+
+    # Scenario A: Upload fails + Party refuses + Partner incident reporting.
+    conf = _create_rental(
+        client,
+        owner_token=owner_token,
+        renter_token=renter_token,
+        pickup_mode="DELIVERY",
+        return_mode="SELF",
+    )
+    rental_id = conf["rental"]["id"]
+    job_id = client.get(
+        f"/api/v1/delivery/rentals/{rental_id}/jobs",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()[0]["id"]
+
+    # Failed upload marks FAILED and cannot be used to confirm checkpoint.
+    presign_fail = client.post(
+        f"/api/v1/evidence/rentals/{rental_id}/uploads/presign",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "stage": "PRE_HANDOVER",
+            "media_type": "IMAGE",
+            "filename": "broken.jpg",
+            "mime_type": "image/jpeg",
+            "file_size_bytes": 500,
+        },
+    ).json()
+    failed_ev = client.post(
+        f"/api/v1/evidence/{presign_fail['evidence_id']}/confirm",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"mark_failed": True},
+    )
+    assert failed_ev.status_code == 200
+    assert failed_ev.json()["upload_status"] == EvidenceUploadStatus.FAILED.value
+    assert (
+        client.post(
+            f"/api/v1/evidence/rentals/{rental_id}/checkpoints/PRE_HANDOVER/confirm",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        ).status_code
+        == 400
+    )
+
+    # Owner submits valid photo while Renter refuses -> PARTY_REFUSED persists clearly.
+    _upload_and_confirm_evidence(
+        client,
+        token=owner_token,
+        rental_id=rental_id,
+        stage="PRE_HANDOVER",
+        settings=test_settings,
+    )
+    client.post(
+        f"/api/v1/evidence/rentals/{rental_id}/checkpoints/PRE_HANDOVER/confirm",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    exc = client.post(
+        f"/api/v1/evidence/rentals/{rental_id}/checkpoints/PRE_HANDOVER/exception",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "reason": EvidenceMissingReason.PARTY_REFUSED.value,
+            "notes": "Renter declined to photograph during doorstep check.",
+        },
+    )
+    assert exc.status_code == 200
+    assert exc.json()["status"] == EvidenceCheckpointStatus.MISSING_EXCEPTION.value
+    assert exc.json()["exception_reason"] == EvidenceMissingReason.PARTY_REFUSED.value
+
+    # Delivery partner accepts & reports incident evidence -> RentalEvent recorded & visible.
+    client.post(
+        f"/api/v1/delivery/jobs/{job_id}/accept",
+        headers={"Authorization": f"Bearer {partner_token}"},
+    )
+    p_inc = client.post(
+        f"/api/v1/evidence/delivery-jobs/{job_id}/uploads/presign",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "stage": "PRE_HANDOVER",
+            "media_type": "IMAGE",
+            "filename": "scuff.jpg",
+            "mime_type": "image/jpeg",
+            "file_size_bytes": 100,
+            "visible_defects_notes": "Corner scuff noticed before loading.",
+        },
+    ).json()
+    get_storage_provider(test_settings).put_object_bytes(
+        object_key=p_inc["object_key"], content=b"x" * 100, content_type="image/jpeg"
+    )
+    assert (
+        client.post(
+            f"/api/v1/evidence/{p_inc['evidence_id']}/confirm",
+            headers={"Authorization": f"Bearer {partner_token}"},
+        ).status_code
+        == 200
+    )
+    history = client.get(
+        f"/api/v1/rentals/{rental_id}/events",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    assert any(
+        ev["event_type"] == RentalEventType.EVIDENCE_PARTNER_INCIDENT_REPORTED.value
+        for ev in history
+    )
+
+    # Scenario B: Cancellation before handover (even when checkpoints weren't opened first)
+    # sets CANCELLED / CANCELLED_BEFORE_HANDOVER and rejects further uploads or confirms.
+    conf_cancel = _create_rental(
+        client,
+        owner_token=owner_token,
+        renter_token=renter_token,
+        pickup_mode="DELIVERY",
+        return_mode="SELF",
+    )
+    cancel_rental_id = conf_cancel["rental"]["id"]
+    cancel_job_id = client.get(
+        f"/api/v1/delivery/rentals/{cancel_rental_id}/jobs",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()[0]["id"]
+    client.post(
+        f"/api/v1/delivery/jobs/{cancel_job_id}/accept",
+        headers={"Authorization": f"Bearer {partner_token}"},
+    )
+    assert (
+        client.post(
+            f"/api/v1/rentals/{cancel_rental_id}/cancel",
+            headers={"Authorization": f"Bearer {renter_token}"},
+            json={"reason": "Trip cancelled"},
+        ).status_code
+        == 200
+    )
+    cancelled_cps = client.get(
+        f"/api/v1/evidence/rentals/{cancel_rental_id}/checkpoints",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    ).json()
+    assert len(cancelled_cps) == 2
+    assert all(
+        cp["status"] == EvidenceCheckpointStatus.CANCELLED.value
+        and cp["exception_reason"] == EvidenceMissingReason.CANCELLED_BEFORE_HANDOVER.value
+        and cp["locked_at"] is not None
+        for cp in cancelled_cps
+    )
+    assert (
+        client.post(
+            f"/api/v1/evidence/delivery-jobs/{cancel_job_id}/uploads/presign",
+            headers={"Authorization": f"Bearer {partner_token}"},
+            json={
+                "stage": "PRE_HANDOVER",
+                "media_type": "IMAGE",
+                "filename": "too_late.jpg",
+                "mime_type": "image/jpeg",
+                "file_size_bytes": 100,
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/v1/evidence/rentals/{cancel_rental_id}/checkpoints/PRE_HANDOVER/confirm",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        ).status_code
+        == 409
+    )
