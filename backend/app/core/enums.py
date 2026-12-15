@@ -22,6 +22,7 @@ class DeliveryApprovalStatus(StrEnum):
 
     PENDING = "PENDING"
     APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
     SUSPENDED = "SUSPENDED"
 
 
@@ -104,14 +105,60 @@ class DeliveryLegType(StrEnum):
 
 
 class DeliveryLegStatus(StrEnum):
-    """Delivery partner leg execution state."""
+    """Delivery partner job execution state machine."""
 
-    REQUESTED = "REQUESTED"
-    ASSIGNED = "ASSIGNED"
-    EN_ROUTE = "EN_ROUTE"
-    COMPLETED = "COMPLETED"
-    FAILED = "FAILED"
+    PENDING_ASSIGNMENT = "PENDING_ASSIGNMENT"
+    OFFERED = "OFFERED"
+    ACCEPTED = "ACCEPTED"
+    PARTNER_TO_PICKUP = "PARTNER_TO_PICKUP"
+    ITEM_COLLECTED = "ITEM_COLLECTED"
+    IN_TRANSIT = "IN_TRANSIT"
+    DELIVERED = "DELIVERED"
+    RETURNED_TO_ORIGIN = "RETURNED_TO_ORIGIN"
     CANCELLED = "CANCELLED"
+    FAILED = "FAILED"
+
+
+class DeliveryPricingMode(StrEnum):
+    """Configurable delivery pricing calculation strategies."""
+
+    FIXED = "FIXED"
+    DISTANCE = "DISTANCE"
+
+
+class DeliveryOtpPurpose(StrEnum):
+    """Separate delivery verification OTPs for collection and drop-off."""
+
+    COLLECTION = "COLLECTION"
+    DELIVERY = "DELIVERY"
+
+
+class DeliveryEventType(StrEnum):
+    """Auditable delivery job lifecycle events."""
+
+    JOB_CREATED = "JOB_CREATED"
+    JOB_OFFERED = "JOB_OFFERED"
+    JOB_ACCEPTED = "JOB_ACCEPTED"
+    JOB_REJECTED = "JOB_REJECTED"
+    JOB_OFFER_EXPIRED = "JOB_OFFER_EXPIRED"
+    JOB_REASSIGNED = "JOB_REASSIGNED"
+    PARTNER_EN_ROUTE_PICKUP = "PARTNER_EN_ROUTE_PICKUP"
+    COLLECTION_OTP_ISSUED = "COLLECTION_OTP_ISSUED"
+    COLLECTION_VERIFIED = "COLLECTION_VERIFIED"
+    IN_TRANSIT_STARTED = "IN_TRANSIT_STARTED"
+    DELIVERY_OTP_ISSUED = "DELIVERY_OTP_ISSUED"
+    DELIVERY_VERIFIED = "DELIVERY_VERIFIED"
+    JOB_FAILED = "JOB_FAILED"
+    JOB_CANCELLED = "JOB_CANCELLED"
+
+
+class DeliveryComplaintStatus(StrEnum):
+    """Status of delivery-related complaints reviewed by Admin."""
+
+    OPEN = "OPEN"
+    UNDER_REVIEW = "UNDER_REVIEW"
+    RESOLVED = "RESOLVED"
+    DISMISSED = "DISMISSED"
 
 
 class ConditionStage(StrEnum):

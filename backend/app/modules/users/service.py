@@ -40,13 +40,17 @@ def serialize_user_summary(user: User) -> UserSummaryOut:
 
     partner_out: DeliveryPartnerProfileOut | None = None
     if user.delivery_partner_profile is not None:
+        dp = user.delivery_partner_profile
         partner_out = DeliveryPartnerProfileOut(
-            vehicle_type=user.delivery_partner_profile.vehicle_type,
-            service_area=user.delivery_partner_profile.service_area,
-            license_number=user.delivery_partner_profile.license_number,
-            approval_status=DeliveryApprovalStatus(
-                user.delivery_partner_profile.approval_status
-            ),
+            vehicle_type=dp.vehicle_type,
+            vehicle_details=dp.vehicle_details,
+            service_area=dp.service_area,
+            license_number=dp.license_number,
+            verification_doc_ref=dp.verification_doc_ref,
+            contact_phone=dp.contact_phone,
+            is_available=dp.is_available,
+            approval_status=DeliveryApprovalStatus(dp.approval_status),
+            rejection_reason=dp.rejection_reason,
         )
 
     return UserSummaryOut(
@@ -143,7 +147,15 @@ def update_delivery_partner_profile(
             status_code=404,
         )
 
-    for field in ("vehicle_type", "service_area", "license_number"):
+    for field in (
+        "vehicle_type",
+        "vehicle_details",
+        "service_area",
+        "license_number",
+        "verification_doc_ref",
+        "contact_phone",
+        "is_available",
+    ):
         value = getattr(payload, field)
         if value is not None:
             setattr(partner_profile, field, value)
@@ -152,7 +164,12 @@ def update_delivery_partner_profile(
     db.refresh(partner_profile)
     return DeliveryPartnerProfileOut(
         vehicle_type=partner_profile.vehicle_type,
+        vehicle_details=partner_profile.vehicle_details,
         service_area=partner_profile.service_area,
         license_number=partner_profile.license_number,
+        verification_doc_ref=partner_profile.verification_doc_ref,
+        contact_phone=partner_profile.contact_phone,
+        is_available=partner_profile.is_available,
         approval_status=DeliveryApprovalStatus(partner_profile.approval_status),
+        rejection_reason=partner_profile.rejection_reason,
     )

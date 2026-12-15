@@ -17,6 +17,7 @@ from app.models import (
     RentalNegotiation,
     User,
 )
+from app.modules.delivery.pricing_service import calculate_delivery_quote
 from app.modules.rentals.rental_service import (
     create_confirmed_rental_in_tx,
     load_rental_for_participant,
@@ -140,6 +141,8 @@ def serialize_negotiation(negotiation: RentalNegotiation) -> NegotiationOut:
                 security_deposit_paise=offer.security_deposit_paise,
                 pickup_mode=FulfillmentMode(offer.pickup_mode),
                 return_mode=FulfillmentMode(offer.return_mode),
+                pickup_delivery_fee_paise=offer.pickup_delivery_fee_paise,
+                return_delivery_fee_paise=offer.return_delivery_fee_paise,
                 terms_note=offer.terms_note,
                 status=OfferStatus(offer.status),
                 expires_at=ensure_utc(offer.expires_at),
@@ -256,6 +259,14 @@ def create_rental_request(
         end_at=end_utc,
         daily_rate_paise=daily_rate,
     )
+    quote = calculate_delivery_quote(
+        db,
+        item=item,
+        pickup_mode=payload.pickup_mode,
+        return_mode=payload.return_mode,
+        delivery_lat=payload.delivery_latitude,
+        delivery_lng=payload.delivery_longitude,
+    )
 
     negotiation = RentalNegotiation(
         item_id=item.id,
@@ -278,6 +289,11 @@ def create_rental_request(
         security_deposit_paise=deposit,
         pickup_mode=payload.pickup_mode.value,
         return_mode=payload.return_mode.value,
+        pickup_delivery_fee_paise=quote.pickup_delivery_fee_paise,
+        return_delivery_fee_paise=quote.return_delivery_fee_paise,
+        delivery_address=payload.delivery_address,
+        delivery_latitude=payload.delivery_latitude,
+        delivery_longitude=payload.delivery_longitude,
         terms_note=payload.terms_note,
         status=OfferStatus.PENDING.value,
         expires_at=expires_at,
@@ -479,6 +495,29 @@ def submit_counter_offer(
         end_at=end_utc,
         daily_rate_paise=payload.daily_rate_paise,
     )
+    delivery_address = (
+        payload.delivery_address
+        if payload.delivery_address is not None
+        else current_offer.delivery_address
+    )
+    delivery_lat = (
+        payload.delivery_latitude
+        if payload.delivery_latitude is not None
+        else current_offer.delivery_latitude
+    )
+    delivery_lng = (
+        payload.delivery_longitude
+        if payload.delivery_longitude is not None
+        else current_offer.delivery_longitude
+    )
+    quote = calculate_delivery_quote(
+        db,
+        item=neg.item,
+        pickup_mode=payload.pickup_mode,
+        return_mode=payload.return_mode,
+        delivery_lat=delivery_lat,
+        delivery_lng=delivery_lng,
+    )
 
     new_offer = NegotiationOffer(
         negotiation_id=neg.id,
@@ -491,6 +530,11 @@ def submit_counter_offer(
         security_deposit_paise=payload.security_deposit_paise,
         pickup_mode=payload.pickup_mode.value,
         return_mode=payload.return_mode.value,
+        pickup_delivery_fee_paise=quote.pickup_delivery_fee_paise,
+        return_delivery_fee_paise=quote.return_delivery_fee_paise,
+        delivery_address=delivery_address,
+        delivery_latitude=delivery_lat,
+        delivery_longitude=delivery_lng,
         terms_note=payload.terms_note,
         status=OfferStatus.PENDING.value,
         expires_at=new_expiry,

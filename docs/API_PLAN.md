@@ -73,11 +73,24 @@
 - `POST /api/v1/rentals/{rental_id}/return/initiate` — Renter initiates `SELF` return (validates Rental Pass, issues hashed return OTP, `ACTIVE -> RETURN_PENDING`).
 - `POST /api/v1/rentals/{rental_id}/return/verify` — Owner verifies return OTP + Rental Pass (`RETURN_PENDING -> RETURNED`).
 
-### M4 — Optional Delivery Partner Operations
-- `GET /api/v1/delivery/legs/available` — Open `PICKUP` or `RETURN` delivery legs for approved partners.
-- `POST /api/v1/delivery/legs/{leg_id}/accept` — Partner claims delivery leg.
-- `PATCH /api/v1/delivery/legs/{leg_id}/status` — Update leg status (`EN_ROUTE`, `COMPLETED`, `FAILED`) with OTP & evidence hooks.
-- `GET /api/v1/delivery/legs/mine` — Partner's active and historical legs.
+### M4 — Optional Delivery Partner Operations (Implemented)
+- `GET /api/v1/delivery/quote` — Pre-confirmation pickup/return fee quote (`FIXED` / `DISTANCE` DB pricing + Haversine fallback).
+- `GET /api/v1/delivery/jobs/available` — Open/offered jobs matching approved & available partner's service area (addresses masked).
+- `GET /api/v1/delivery/jobs/mine` & `GET /api/v1/delivery/summary` — Partner active/historical jobs and recorded completed delivery fee summary.
+- `GET /api/v1/delivery/rentals/{rental_id}/jobs` — Owner/Renter view of pickup & return delivery legs, masked partner summary, and event timeline.
+- `GET /api/v1/delivery/jobs/{job_id}` — Privacy-filtered delivery job details (Participant / Assigned Partner / Admin).
+- `POST /api/v1/delivery/jobs/{job_id}/accept` — Atomic `SELECT ... FOR UPDATE` job claim by eligible partner.
+- `POST /api/v1/delivery/jobs/{job_id}/reject` — Offered or pre-collection partner releases job back to `PENDING_ASSIGNMENT`.
+- `POST /api/v1/delivery/jobs/{job_id}/en-route-pickup` & `POST /api/v1/delivery/jobs/{job_id}/in-transit` — Partner route state updates.
+- `POST /api/v1/delivery/jobs/{job_id}/collection/initiate` & `POST /api/v1/delivery/jobs/{job_id}/collection/verify` — Sender issues & assigned partner verifies `COLLECTION` OTP (`-> ITEM_COLLECTED`).
+- `POST /api/v1/delivery/jobs/{job_id}/delivery/initiate` & `POST /api/v1/delivery/jobs/{job_id}/delivery/verify` — Recipient issues & assigned partner verifies `DELIVERY` OTP (`-> DELIVERED / RETURNED_TO_ORIGIN` and Rental `-> ACTIVE / RETURNED`).
+- `POST /api/v1/delivery/jobs/{job_id}/fail` — Assigned partner reports failed delivery without mutating Rental fulfillment status.
+- `POST /api/v1/delivery/jobs/{job_id}/complaints` — Owner or Renter reports a delivery complaint.
+- Admin Delivery Endpoints (`ADMIN` role required, audited in `admin_audit_logs`):
+  - `GET /api/v1/admin/delivery/metrics`, `GET /api/v1/admin/delivery/jobs`, `POST /api/v1/admin/delivery/jobs/{job_id}/assign`, `POST /api/v1/admin/delivery/jobs/{job_id}/reassign`
+  - `GET /api/v1/admin/delivery/pricing`, `POST /api/v1/admin/delivery/pricing`, `PATCH /api/v1/admin/delivery/pricing/{config_id}`
+  - `GET /api/v1/admin/delivery/complaints`, `PATCH /api/v1/admin/delivery/complaints/{complaint_id}`
+  - `GET /api/v1/admin/audit-logs`
 
 ### M5 — Condition Evidence, Reviews & Disputes
 - `POST /api/v1/rentals/{rental_id}/evidence` — Upload/register `PRE_HANDOVER` or `POST_RETURN` condition evidence.

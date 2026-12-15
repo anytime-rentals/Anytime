@@ -153,8 +153,14 @@ def register_user(
             DeliveryPartnerProfile(
                 user_id=user.id,
                 vehicle_type=payload.vehicle_type.strip(),
+                vehicle_details=(
+                    payload.vehicle_details.strip() if payload.vehicle_details else None
+                ),
                 service_area=payload.service_area.strip(),
                 license_number=payload.license_number,
+                verification_doc_ref=payload.verification_doc_ref,
+                contact_phone=payload.contact_phone or payload.phone,
+                is_available=True,
                 approval_status=DeliveryApprovalStatus.PENDING.value,
             )
         )

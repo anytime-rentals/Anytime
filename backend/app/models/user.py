@@ -1,7 +1,9 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
+    DateTime,
     ForeignKey,
     String,
     Text,
@@ -41,6 +43,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     delivery_partner_profile: Mapped["DeliveryPartnerProfile | None"] = relationship(
         back_populates="user",
+        foreign_keys="DeliveryPartnerProfile.user_id",
         uselist=False,
         cascade="all, delete-orphan",
     )
@@ -101,12 +104,28 @@ class DeliveryPartnerProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     vehicle_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    vehicle_details: Mapped[str | None] = mapped_column(String(255), nullable=True)
     service_area: Mapped[str] = mapped_column(String(150), nullable=False)
     license_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    verification_doc_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     approval_status: Mapped[str] = mapped_column(
         String(32),
         default=DeliveryApprovalStatus.PENDING.value,
         nullable=False,
     )
+    rejection_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    approved_by_admin_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
-    user: Mapped["User"] = relationship(back_populates="delivery_partner_profile")
+    user: Mapped["User"] = relationship(
+        back_populates="delivery_partner_profile",
+        foreign_keys=[user_id],
+    )

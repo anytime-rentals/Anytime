@@ -443,6 +443,12 @@ def test_alembic_upgrade_and_downgrade_migrations(
             "rental_passes",
             "rental_otps",
             "rental_events",
+            "delivery_pricing_configs",
+            "delivery_jobs",
+            "delivery_job_otps",
+            "delivery_job_events",
+            "delivery_complaints",
+            "admin_audit_logs",
         }.issubset(tables)
 
         with Session(engine) as session:
@@ -456,6 +462,7 @@ def test_alembic_upgrade_and_downgrade_migrations(
         assert "membership_plans" not in tables_after
         assert "items" not in tables_after
         assert "rentals" not in tables_after
+        assert "delivery_jobs" not in tables_after
         engine_after.dispose()
     finally:
         get_settings.cache_clear()

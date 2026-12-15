@@ -24,6 +24,9 @@ class RentalRequestCreate(BaseModel):
     proposed_deposit_paise: int | None = Field(default=None, ge=0)
     pickup_mode: FulfillmentMode = FulfillmentMode.SELF
     return_mode: FulfillmentMode = FulfillmentMode.SELF
+    delivery_address: str | None = Field(default=None, max_length=500)
+    delivery_latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    delivery_longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     terms_note: str | None = Field(default=None, max_length=1000)
     initial_message: str | None = Field(default=None, max_length=2000)
 
@@ -43,6 +46,9 @@ class CounterOfferCreate(BaseModel):
     security_deposit_paise: int = Field(ge=0)
     pickup_mode: FulfillmentMode
     return_mode: FulfillmentMode
+    delivery_address: str | None = Field(default=None, max_length=500)
+    delivery_latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    delivery_longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     terms_note: str | None = Field(default=None, max_length=1000)
     message_text: str | None = Field(default=None, max_length=2000)
 
@@ -81,6 +87,8 @@ class NegotiationOfferOut(BaseModel):
     security_deposit_paise: int
     pickup_mode: FulfillmentMode
     return_mode: FulfillmentMode
+    pickup_delivery_fee_paise: int = 0
+    return_delivery_fee_paise: int = 0
     terms_note: str | None = None
     status: OfferStatus
     expires_at: datetime
@@ -196,6 +204,8 @@ class RentalOut(BaseModel):
     agreed_terms_note: str | None = None
     pickup_mode: FulfillmentMode
     return_mode: FulfillmentMode
+    agreed_pickup_delivery_fee_paise: int = 0
+    agreed_return_delivery_fee_paise: int = 0
     status: RentalStatus
     confirmed_at: datetime
     pickup_verified_at: datetime | None = None

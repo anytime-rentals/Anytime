@@ -2,6 +2,14 @@
 
 from app.database.base import Base
 from app.models.auth import AuthSession, PasswordResetToken
+from app.models.delivery import (
+    AdminAuditLog,
+    DeliveryComplaint,
+    DeliveryJob,
+    DeliveryJobEvent,
+    DeliveryJobOtp,
+    DeliveryPricingConfig,
+)
 from app.models.item import Item, ItemAvailabilityBlock, ItemMedia
 from app.models.membership import MembershipPlan, UserMembership
 from app.models.rental import (
@@ -21,9 +29,15 @@ from app.models.user import (
 )
 
 __all__ = [
+    "AdminAuditLog",
     "AuthSession",
     "Base",
+    "DeliveryComplaint",
+    "DeliveryJob",
+    "DeliveryJobEvent",
+    "DeliveryJobOtp",
     "DeliveryPartnerProfile",
+    "DeliveryPricingConfig",
     "Item",
     "ItemAvailabilityBlock",
     "ItemMedia",

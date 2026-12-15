@@ -28,10 +28,10 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Supported all four independent `pickup_mode` and `return_mode` combinations (`SELF` / `DELIVERY`) with complete `SELF` pickup and `SELF` return OTP workflows.
 - Integrated Negotiations, Rental Pass, and Self-Fulfillment OTP workflows in `apps/web`.
 
-## M4: Optional Delivery Partner Legs & Partner App
-- Implement `delivery_legs` model + migration and partner dispatch APIs.
-- Build `apps/delivery` dispatch queue, leg acceptance, Rental Pass scan/verification, and OTP handover/return flows.
-- Link independent pickup/return legs cleanly to rental state transitions.
+## M4: Optional Delivery Partner Legs & Partner App (Complete)
+- Implemented `delivery_pricing_configs`, `delivery_jobs`, `delivery_job_otps`, `delivery_job_events`, `delivery_complaints`, and `admin_audit_logs` models + migration `20261215_0004`.
+- Built configurable DB delivery pricing (`FIXED` / `DISTANCE` via `DistanceProviderProtocol` + Haversine dev fallback), partner approval/suspension/availability & service-area eligibility, atomic `SELECT ... FOR UPDATE` job acceptance, and separate `COLLECTION` & `DELIVERY` OTP verification.
+- Integrated independent `DELIVERY` pickup/return legs with M3 rentals (`PICKUP` → `ACTIVE`, `RETURN` → `RETURNED`, `SELF` creates zero jobs), privacy boundaries, `apps/delivery`, `apps/web`, and `apps/admin` monitoring/pricing/complaints.
 
 ## M5: Condition Evidence, Reviews & Disputes
 - Implement `condition_evidence` (MinIO/S3 presigned upload + verification), `reviews`, and `disputes` models + migration.

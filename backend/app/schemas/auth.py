@@ -34,17 +34,26 @@ class DeliveryPartnerProfileOut(BaseModel):
     """Delivery partner onboarding & operational profile."""
 
     vehicle_type: str
+    vehicle_details: str | None = None
     service_area: str
     license_number: str | None = None
+    verification_doc_ref: str | None = None
+    contact_phone: str | None = None
+    is_available: bool = True
     approval_status: DeliveryApprovalStatus
+    rejection_reason: str | None = None
 
 
 class DeliveryPartnerProfileUpdateRequest(BaseModel):
-    """Update delivery partner vehicle/area details."""
+    """Update delivery partner vehicle, service area, and availability."""
 
     vehicle_type: str | None = Field(default=None, min_length=2, max_length=50)
+    vehicle_details: str | None = Field(default=None, max_length=255)
     service_area: str | None = Field(default=None, min_length=2, max_length=150)
     license_number: str | None = Field(default=None, max_length=100)
+    verification_doc_ref: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=32)
+    is_available: bool | None = None
 
 
 class SwitchRoleRequest(BaseModel):
@@ -78,8 +87,11 @@ class RegisterRequest(BaseModel):
     city: str | None = Field(default=None, max_length=100)
     account_type: Literal["STANDARD", "DELIVERY_PARTNER", "ADMIN"] = "STANDARD"
     vehicle_type: str | None = Field(default=None, max_length=50)
+    vehicle_details: str | None = Field(default=None, max_length=255)
     service_area: str | None = Field(default=None, max_length=150)
     license_number: str | None = Field(default=None, max_length=100)
+    verification_doc_ref: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=32)
 
 
 class LoginRequest(BaseModel):

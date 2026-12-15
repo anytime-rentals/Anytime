@@ -42,7 +42,10 @@ export function ProtectedAuthShell({
   const [fullName, setFullName] = useState("");
   const [city, setCity] = useState("");
   const [vehicleType, setVehicleType] = useState("");
+  const [vehicleDetails, setVehicleDetails] = useState("");
   const [serviceArea, setServiceArea] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [verificationDocRef, setVerificationDocRef] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -65,8 +68,20 @@ export function ProtectedAuthShell({
           account_type: registrationType,
           vehicle_type:
             registrationType === "DELIVERY_PARTNER" ? vehicleType : undefined,
+          vehicle_details:
+            registrationType === "DELIVERY_PARTNER"
+              ? vehicleDetails || undefined
+              : undefined,
           service_area:
             registrationType === "DELIVERY_PARTNER" ? serviceArea : undefined,
+          contact_phone:
+            registrationType === "DELIVERY_PARTNER"
+              ? contactPhone || undefined
+              : undefined,
+          verification_doc_ref:
+            registrationType === "DELIVERY_PARTNER"
+              ? verificationDocRef || undefined
+              : undefined,
         });
       } else if (mode === "RESET") {
         if (!resetToken.trim()) {
@@ -237,11 +252,29 @@ export function ProtectedAuthShell({
                       required
                     />
                     <Input
+                      label="Vehicle Details (Optional)"
+                      value={vehicleDetails}
+                      onChange={(e) => setVehicleDetails(e.target.value)}
+                      placeholder="e.g. Honda Activa • KA01AB1234"
+                    />
+                    <Input
                       label="Service Area"
                       value={serviceArea}
                       onChange={(e) => setServiceArea(e.target.value)}
-                      placeholder="e.g. Bengaluru Central"
+                      placeholder="e.g. Bengaluru"
                       required
+                    />
+                    <Input
+                      label="Contact Phone (Optional)"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="+91..."
+                    />
+                    <Input
+                      label="Verification Doc Ref (Optional)"
+                      value={verificationDocRef}
+                      onChange={(e) => setVerificationDocRef(e.target.value)}
+                      placeholder="DL / ID reference"
                     />
                   </>
                 )}

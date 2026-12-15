@@ -324,9 +324,19 @@ export function NegotiationsPanel({
                       <div className="mt-2 flex flex-wrap gap-2">
                         <Badge tone="neutral">
                           Pickup: {offer.pickup_mode}
+                          {offer.pickup_mode === "DELIVERY"
+                            ? ` (₹${(
+                                offer.pickup_delivery_fee_paise / 100
+                              ).toFixed(0)})`
+                            : ""}
                         </Badge>
                         <Badge tone="neutral">
                           Return: {offer.return_mode}
+                          {offer.return_mode === "DELIVERY"
+                            ? ` (₹${(
+                                offer.return_delivery_fee_paise / 100
+                              ).toFixed(0)})`
+                            : ""}
                         </Badge>
                       </div>
                       {offer.terms_note && (

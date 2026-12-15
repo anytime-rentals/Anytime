@@ -1,11 +1,11 @@
 # TASK TRACKER — ANYTIME
 
 Last Updated: 2026-12-15  
-Current Milestone: **M3 — Negotiation, Rental ID, Rental Pass & Self-Fulfillment Lifecycle (Completed)**
+Current Milestone: **M4 — Optional Delivery Partner Operations (Completed)**
 
 ---
 
-## Completed Tasks (M0–M3)
+## Completed Tasks (M0–M4)
 
 | ID | Task | Area | Notes |
 | --- | --- | --- | --- |
@@ -26,14 +26,15 @@ Current Milestone: **M3 — Negotiation, Rental ID, Rental Pass & Self-Fulfillme
 | M2-02 | Nearby discovery, owner listing creation, pause/activate & date blocking UI in `apps/web` | Packages / Frontend | Wired via `@anytime/shared-types` and `@anytime/api-client` |
 | M3-01 | Immutable negotiation offers/messages, atomic rental confirmation, Rental ID, Rental Pass & availability locking | Backend / DB | Alembic `20261215_0003` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
 | M3-02 | Independent pickup/return modes, hashed OTP pickup/return lifecycle, lifecycle events & `apps/web` UI | Backend / Frontend | `NegotiationsPanel`, `RentalsPanel`, `DiscoveryPanel` request form |
+| M4-01 | Delivery partner approvals/availability, DB pricing, atomic job assignment, collection/delivery OTPs & rental integration | Backend / DB | Alembic `20261215_0004` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
+| M4-02 | Complete `apps/delivery` partner console, `apps/web` quote/tracking/OTP UI & `apps/admin` delivery ops | Packages / Frontend | Partner portal, pre-confirmation quotes, pricing config, complaints & audit logs |
 
 ---
 
-## Pending Tasks (M4–M6)
+## Pending Tasks (M5–M6)
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M4-01 | Optional `delivery_legs` APIs & `apps/delivery` partner console | M4 | Pending |
 | M5-01 | `condition_evidence`, `reviews`, and `disputes` workflows | M5 | Pending |
 | M6-01 | `apps/admin` governance UI & E2E verification | M6 | Pending |
 
@@ -41,7 +42,6 @@ Current Milestone: **M3 — Negotiation, Rental ID, Rental Pass & Self-Fulfillme
 
 ## Blocked / Open Decisions
 
-- None in M3.
-- Verified `alembic upgrade head` (`20261215_0003`) and concurrent `SELECT ... FOR UPDATE` integration test against live PostgreSQL 16 (`anytime-postgres` on port `5433`).
-- `DELIVERY` pickup/return modes are persisted and validated on negotiations/rentals; partner dispatch execution is deferred to M4.
+- None in M4.
+- Distance calculation uses `HaversineDistanceProvider` fallback behind `DistanceProviderProtocol`; live external routing/maps API integration remains deferred until credentials are approved.
 - Outbound OTP delivery (SMS/email/push) uses a controlled dev-only `EXPOSE_DEV_OTP` gate (default `false`); production notification provider integration remains deferred.

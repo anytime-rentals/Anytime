@@ -11,6 +11,7 @@ from app.core.enums import (
     SubscriptionStatus,
     UserRole,
 )
+from app.schemas.auth import DeliveryPartnerProfileOut
 
 
 class MembershipPlanOut(BaseModel):
@@ -116,10 +117,12 @@ class AdminUserOut(BaseModel):
     is_active: bool
     is_verified: bool
     delivery_approval_status: DeliveryApprovalStatus | None = None
+    delivery_partner_profile: DeliveryPartnerProfileOut | None = None
     created_at: datetime
 
 
 class DeliveryPartnerApprovalRequest(BaseModel):
-    """Admin approval/suspension action for a delivery partner."""
+    """Admin approval/rejection/suspension action for a delivery partner."""
 
     approval_status: DeliveryApprovalStatus
+    rejection_reason: str | None = Field(default=None, max_length=255)

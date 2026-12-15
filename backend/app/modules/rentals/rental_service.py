@@ -91,6 +91,8 @@ def serialize_rental(rental: Rental) -> RentalOut:
         agreed_terms_note=rental.agreed_terms_note,
         pickup_mode=FulfillmentMode(rental.pickup_mode),
         return_mode=FulfillmentMode(rental.return_mode),
+        agreed_pickup_delivery_fee_paise=rental.agreed_pickup_delivery_fee_paise,
+        agreed_return_delivery_fee_paise=rental.agreed_return_delivery_fee_paise,
         status=RentalStatus(rental.status),
         confirmed_at=ensure_utc(rental.confirmed_at),
         pickup_verified_at=(
@@ -190,11 +192,25 @@ def create_confirmed_rental_in_tx(
         agreed_terms_note=offer.terms_note,
         pickup_mode=offer.pickup_mode,
         return_mode=offer.return_mode,
+        agreed_pickup_delivery_fee_paise=offer.pickup_delivery_fee_paise,
+        agreed_return_delivery_fee_paise=offer.return_delivery_fee_paise,
+        delivery_address_snapshot=offer.delivery_address,
+        delivery_latitude=offer.delivery_latitude,
+        delivery_longitude=offer.delivery_longitude,
         status=RentalStatus.CONFIRMED.value,
         confirmed_at=now,
     )
     db.add(rental)
     db.flush()
+
+    from app.modules.delivery.job_service import create_delivery_jobs_for_rental_in_tx
+
+    create_delivery_jobs_for_rental_in_tx(
+        db,
+        rental=rental,
+        item=item,
+        actor_id=actor_id,
+    )
 
     pass_nonce = secrets.token_urlsafe(24)
     pass_token = derive_rental_pass_token(
@@ -506,6 +522,17 @@ def cancel_rental(
     # Release linked CONFIRMED_RENTAL availability block atomically.
     db.execute(
         delete(ItemAvailabilityBlock).where(ItemAvailabilityBlock.rental_id == rental.id)
+    )
+
+    from app.modules.delivery.job_service import (
+        cancel_uncollected_jobs_for_rental_in_tx,
+    )
+
+    cancel_uncollected_jobs_for_rental_in_tx(
+        db,
+        rental_id=rental.id,
+        actor_id=user_id,
+        reason=reason,
     )
 
     if rental.rental_pass is not None and rental.rental_pass.revoked_at is None:

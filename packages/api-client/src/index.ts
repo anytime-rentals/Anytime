@@ -1,4 +1,5 @@
 import type {
+  AdminDeliveryMetrics,
   AdminOverview,
   AdminUserSummary,
   ApiErrorPayload,
@@ -8,7 +9,16 @@ import type {
   ConfirmNegotiationResponse,
   CounterOfferCreate,
   DeliveryApprovalStatus,
+  DeliveryComplaint,
+  DeliveryComplaintStatus,
+  DeliveryJob,
+  DeliveryOtpInitiateResponse,
   DeliveryPartnerProfile,
+  DeliveryPartnerSummary,
+  DeliveryPricingConfig,
+  DeliveryPricingMode,
+  DeliveryQuote,
+  FulfillmentMode,
   HealthResponse,
   ItemCreateRequest,
   ItemDiscoveryParams,
@@ -273,12 +283,231 @@ export class AnytimeApiClient {
   updatePartnerApproval(
     userId: string,
     approvalStatus: DeliveryApprovalStatus,
+    rejectionReason?: string,
   ): Promise<DeliveryPartnerProfile> {
     return this.request<DeliveryPartnerProfile>(
       `/admin/delivery-partners/${userId}/status`,
       {
         method: "PATCH",
-        body: JSON.stringify({ approval_status: approvalStatus }),
+        body: JSON.stringify({
+          approval_status: approvalStatus,
+          rejection_reason: rejectionReason,
+        }),
+      },
+    );
+  }
+
+  getAdminDeliveryMetrics(): Promise<AdminDeliveryMetrics> {
+    return this.request<AdminDeliveryMetrics>("/admin/delivery/metrics", {
+      method: "GET",
+    });
+  }
+
+  getAdminDeliveryJobs(): Promise<DeliveryJob[]> {
+    return this.request<DeliveryJob[]>("/admin/delivery/jobs", {
+      method: "GET",
+    });
+  }
+
+  assignAdminDeliveryJob(
+    jobId: string,
+    partnerUserId: string,
+    offerExpiryMinutes = 15,
+  ): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(`/admin/delivery/jobs/${jobId}/assign`, {
+      method: "POST",
+      body: JSON.stringify({
+        partner_user_id: partnerUserId,
+        offer_expiry_minutes: offerExpiryMinutes,
+      }),
+    });
+  }
+
+  reassignAdminDeliveryJob(jobId: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(
+      `/admin/delivery/jobs/${jobId}/reassign`,
+      { method: "POST" },
+    );
+  }
+
+  getAdminDeliveryPricing(): Promise<DeliveryPricingConfig[]> {
+    return this.request<DeliveryPricingConfig[]>("/admin/delivery/pricing", {
+      method: "GET",
+    });
+  }
+
+  updateAdminDeliveryPricing(
+    configId: string,
+    payload: {
+      pricing_mode?: DeliveryPricingMode;
+      base_pickup_fee_paise?: number;
+      base_return_fee_paise?: number;
+      per_km_rate_paise?: number;
+      is_active?: boolean;
+    },
+  ): Promise<DeliveryPricingConfig> {
+    return this.request<DeliveryPricingConfig>(
+      `/admin/delivery/pricing/${configId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  getAdminDeliveryComplaints(): Promise<DeliveryComplaint[]> {
+    return this.request<DeliveryComplaint[]>("/admin/delivery/complaints", {
+      method: "GET",
+    });
+  }
+
+  updateAdminDeliveryComplaint(
+    complaintId: string,
+    status: DeliveryComplaintStatus,
+    resolutionNotes?: string,
+  ): Promise<DeliveryComplaint> {
+    return this.request<DeliveryComplaint>(
+      `/admin/delivery/complaints/${complaintId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status, resolution_notes: resolutionNotes }),
+      },
+    );
+  }
+
+  getDeliveryQuote(params: {
+    itemId: string;
+    pickupMode: FulfillmentMode;
+    returnMode: FulfillmentMode;
+    deliveryLat?: number;
+    deliveryLng?: number;
+  }): Promise<DeliveryQuote> {
+    const query = new URLSearchParams({
+      item_id: params.itemId,
+      pickup_mode: params.pickupMode,
+      return_mode: params.returnMode,
+    });
+    if (params.deliveryLat !== undefined && params.deliveryLng !== undefined) {
+      query.set("delivery_lat", String(params.deliveryLat));
+      query.set("delivery_lng", String(params.deliveryLng));
+    }
+    return this.request<DeliveryQuote>(
+      `/delivery/quote?${query.toString()}`,
+      { method: "GET" },
+    );
+  }
+
+  getAvailableDeliveryJobs(): Promise<DeliveryJob[]> {
+    return this.request<DeliveryJob[]>("/delivery/jobs/available", {
+      method: "GET",
+    });
+  }
+
+  getMyDeliveryJobs(): Promise<DeliveryJob[]> {
+    return this.request<DeliveryJob[]>("/delivery/jobs/mine", {
+      method: "GET",
+    });
+  }
+
+  getDeliverySummary(): Promise<DeliveryPartnerSummary> {
+    return this.request<DeliveryPartnerSummary>("/delivery/summary", {
+      method: "GET",
+    });
+  }
+
+  getRentalDeliveryJobs(rentalId: string): Promise<DeliveryJob[]> {
+    return this.request<DeliveryJob[]>(`/delivery/rentals/${rentalId}/jobs`, {
+      method: "GET",
+    });
+  }
+
+  acceptDeliveryJob(jobId: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(`/delivery/jobs/${jobId}/accept`, {
+      method: "POST",
+    });
+  }
+
+  rejectDeliveryJob(jobId: string, reason: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(`/delivery/jobs/${jobId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  enRouteDeliveryPickup(jobId: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(
+      `/delivery/jobs/${jobId}/en-route-pickup`,
+      { method: "POST" },
+    );
+  }
+
+  initiateDeliveryCollectionOtp(
+    jobId: string,
+  ): Promise<DeliveryOtpInitiateResponse> {
+    return this.request<DeliveryOtpInitiateResponse>(
+      `/delivery/jobs/${jobId}/collection/initiate`,
+      { method: "POST" },
+    );
+  }
+
+  verifyDeliveryCollectionOtp(
+    jobId: string,
+    otp: string,
+  ): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(
+      `/delivery/jobs/${jobId}/collection/verify`,
+      {
+        method: "POST",
+        body: JSON.stringify({ otp }),
+      },
+    );
+  }
+
+  markDeliveryInTransit(jobId: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(`/delivery/jobs/${jobId}/in-transit`, {
+      method: "POST",
+    });
+  }
+
+  initiateDeliveryCompletionOtp(
+    jobId: string,
+  ): Promise<DeliveryOtpInitiateResponse> {
+    return this.request<DeliveryOtpInitiateResponse>(
+      `/delivery/jobs/${jobId}/delivery/initiate`,
+      { method: "POST" },
+    );
+  }
+
+  verifyDeliveryCompletionOtp(
+    jobId: string,
+    otp: string,
+  ): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(
+      `/delivery/jobs/${jobId}/delivery/verify`,
+      {
+        method: "POST",
+        body: JSON.stringify({ otp }),
+      },
+    );
+  }
+
+  failDeliveryJob(jobId: string, reason: string): Promise<DeliveryJob> {
+    return this.request<DeliveryJob>(`/delivery/jobs/${jobId}/fail`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  createDeliveryComplaint(
+    jobId: string,
+    reasonCode: string,
+    description: string,
+  ): Promise<DeliveryComplaint> {
+    return this.request<DeliveryComplaint>(
+      `/delivery/jobs/${jobId}/complaints`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason_code: reasonCode, description }),
       },
     );
   }

@@ -9,7 +9,11 @@ import {
   Input,
   useAuth,
 } from "@anytime/design-system";
-import type { FulfillmentMode, ItemSummary } from "@anytime/shared-types";
+import type {
+  DeliveryQuote,
+  FulfillmentMode,
+  ItemSummary,
+} from "@anytime/shared-types";
 
 export interface DiscoveryPanelProps {
   onRequestCreated?: () => void;
@@ -39,6 +43,10 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
   const [reqDepositRupees, setReqDepositRupees] = useState("");
   const [reqPickupMode, setReqPickupMode] = useState<FulfillmentMode>("SELF");
   const [reqReturnMode, setReqReturnMode] = useState<FulfillmentMode>("SELF");
+  const [reqDeliveryAddress, setReqDeliveryAddress] = useState("");
+  const [reqDeliveryLat, setReqDeliveryLat] = useState("");
+  const [reqDeliveryLng, setReqDeliveryLng] = useState("");
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null);
   const [reqMessage, setReqMessage] = useState("");
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqNotice, setReqNotice] = useState<string | null>(null);
@@ -100,9 +108,40 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
     );
     setReqPickupMode("SELF");
     setReqReturnMode("SELF");
+    setReqDeliveryAddress("");
+    setReqDeliveryLat("");
+    setReqDeliveryLng("");
+    setDeliveryQuote(null);
     setReqNotice(null);
     setReqError(null);
   }, [selectedItem]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    if (reqPickupMode === "SELF" && reqReturnMode === "SELF") {
+      setDeliveryQuote(null);
+      return;
+    }
+    const hasCoords =
+      reqDeliveryLat.trim() !== "" && reqDeliveryLng.trim() !== "";
+    void client
+      .getDeliveryQuote({
+        itemId: selectedItem.id,
+        pickupMode: reqPickupMode,
+        returnMode: reqReturnMode,
+        deliveryLat: hasCoords ? Number(reqDeliveryLat) : undefined,
+        deliveryLng: hasCoords ? Number(reqDeliveryLng) : undefined,
+      })
+      .then(setDeliveryQuote)
+      .catch(() => setDeliveryQuote(null));
+  }, [
+    client,
+    reqDeliveryLat,
+    reqDeliveryLng,
+    reqPickupMode,
+    reqReturnMode,
+    selectedItem,
+  ]);
 
   async function handleCreateRequest(event: FormEvent) {
     event.preventDefault();
@@ -111,6 +150,8 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
     setReqNotice(null);
     setReqError(null);
     try {
+      const hasCoords =
+        reqDeliveryLat.trim() !== "" && reqDeliveryLng.trim() !== "";
       await client.createRentalRequest({
         item_id: selectedItem.id,
         start_at: new Date(reqStartAt).toISOString(),
@@ -119,6 +160,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
         proposed_deposit_paise: Math.round(Number(reqDepositRupees || "0") * 100),
         pickup_mode: reqPickupMode,
         return_mode: reqReturnMode,
+        delivery_address: reqDeliveryAddress || undefined,
+        delivery_latitude: hasCoords ? Number(reqDeliveryLat) : undefined,
+        delivery_longitude: hasCoords ? Number(reqDeliveryLng) : undefined,
         initial_message: reqMessage || undefined,
       });
       setReqNotice("Rental request sent! Switching to Negotiations...");
@@ -360,6 +404,49 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                     )}
                   </select>
                 </div>
+                {(reqPickupMode === "DELIVERY" ||
+                  reqReturnMode === "DELIVERY") && (
+                  <>
+                    <div className="md:col-span-2">
+                      <Input
+                        label="Delivery Address"
+                        value={reqDeliveryAddress}
+                        onChange={(e) => setReqDeliveryAddress(e.target.value)}
+                        placeholder="Street, neighborhood, landmark"
+                        required
+                      />
+                    </div>
+                    <Input
+                      label="Delivery Latitude (Optional)"
+                      type="number"
+                      step="any"
+                      value={reqDeliveryLat}
+                      onChange={(e) => setReqDeliveryLat(e.target.value)}
+                    />
+                    <Input
+                      label="Delivery Longitude (Optional)"
+                      type="number"
+                      step="any"
+                      value={reqDeliveryLng}
+                      onChange={(e) => setReqDeliveryLng(e.target.value)}
+                    />
+                    {deliveryQuote && (
+                      <div className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-xs text-[#172B40] md:col-span-2">
+                        <p className="font-semibold">
+                          Estimated Delivery Charges ({deliveryQuote.pricing_rule_code}):
+                        </p>
+                        <p className="mt-1">
+                          Pickup Delivery: ₹
+                          {(deliveryQuote.pickup_delivery_fee_paise / 100).toFixed(0)} •
+                          Return Delivery: ₹
+                          {(deliveryQuote.return_delivery_fee_paise / 100).toFixed(0)} •
+                          Total Delivery: ₹
+                          {(deliveryQuote.total_delivery_fee_paise / 100).toFixed(0)}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
                 <div className="md:col-span-2">
                   <Input
                     label="Message to Owner (Optional)"

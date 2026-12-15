@@ -110,6 +110,15 @@ class NegotiationOffer(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     security_deposit_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     pickup_mode: Mapped[str] = mapped_column(String(16), nullable=False)
     return_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    pickup_delivery_fee_paise: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    return_delivery_fee_paise: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    delivery_address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    delivery_latitude: Mapped[float | None] = mapped_column(nullable=True)
+    delivery_longitude: Mapped[float | None] = mapped_column(nullable=True)
     terms_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32),
@@ -200,6 +209,17 @@ class Rental(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     pickup_mode: Mapped[str] = mapped_column(String(16), nullable=False)
     return_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    agreed_pickup_delivery_fee_paise: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    agreed_return_delivery_fee_paise: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    delivery_address_snapshot: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+    delivery_latitude: Mapped[float | None] = mapped_column(nullable=True)
+    delivery_longitude: Mapped[float | None] = mapped_column(nullable=True)
 
     status: Mapped[str] = mapped_column(
         String(32),

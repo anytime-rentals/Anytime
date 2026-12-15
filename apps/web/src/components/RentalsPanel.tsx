@@ -10,6 +10,7 @@ import {
   useAuth,
 } from "@anytime/design-system";
 import type {
+  DeliveryJob,
   RentalAgreement,
   RentalPassTokenResponse,
 } from "@anytime/shared-types";
@@ -39,6 +40,10 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
   const [pickupOtp, setPickupOtp] = useState("");
   const [returnOtp, setReturnOtp] = useState("");
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [deliveryJobs, setDeliveryJobs] = useState<DeliveryJob[]>([]);
+  const [complaintInputs, setComplaintInputs] = useState<Record<string, string>>(
+    {},
+  );
 
   const loadRentals = useCallback(async () => {
     setLoading(true);
@@ -92,6 +97,27 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
   useEffect(() => {
     void loadPass();
   }, [loadPass]);
+
+  const loadDeliveryJobs = useCallback(async () => {
+    if (!selected) {
+      setDeliveryJobs([]);
+      return;
+    }
+    if (selected.pickup_mode === "SELF" && selected.return_mode === "SELF") {
+      setDeliveryJobs([]);
+      return;
+    }
+    try {
+      const jobs = await client.getRentalDeliveryJobs(selected.id);
+      setDeliveryJobs(jobs);
+    } catch {
+      setDeliveryJobs([]);
+    }
+  }, [client, selected]);
+
+  useEffect(() => {
+    void loadDeliveryJobs();
+  }, [loadDeliveryJobs]);
 
   if (!user) return null;
 
@@ -340,8 +366,22 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                   </p>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Badge tone="primary">Pickup: {selected.pickup_mode}</Badge>
-                  <Badge tone="primary">Return: {selected.return_mode}</Badge>
+                  <Badge tone="primary">
+                    Pickup: {selected.pickup_mode}
+                    {selected.pickup_mode === "DELIVERY"
+                      ? ` (Fee: ₹${(
+                          selected.agreed_pickup_delivery_fee_paise / 100
+                        ).toFixed(0)})`
+                      : ""}
+                  </Badge>
+                  <Badge tone="primary">
+                    Return: {selected.return_mode}
+                    {selected.return_mode === "DELIVERY"
+                      ? ` (Fee: ₹${(
+                          selected.agreed_return_delivery_fee_paise / 100
+                        ).toFixed(0)})`
+                      : ""}
+                  </Badge>
                 </div>
 
                 {(selected.status === "CONFIRMED" ||
@@ -395,22 +435,161 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
               </Card>
 
               <Card
-                title="Self-Fulfillment OTP Lifecycle"
-                subtitle="Separate OTP verification for pickup handover and item return"
+                title="Fulfillment & OTP Lifecycle"
+                subtitle="Independent pickup and return execution (SELF or optional DELIVERY)"
               >
                 <div className="space-y-4">
-                  {selected.pickup_mode === "DELIVERY" && (
-                    <Alert tone="info">
-                      Pickup mode is DELIVERY — delivery partner dispatch runs
-                      in Milestone 4.
-                    </Alert>
-                  )}
-                  {selected.return_mode === "DELIVERY" && (
-                    <Alert tone="info">
-                      Return mode is DELIVERY — delivery partner return runs in
-                      Milestone 4.
-                    </Alert>
-                  )}
+                  {deliveryJobs.map((job) => {
+                    const isSender =
+                      (job.leg_type === "PICKUP" && isOwner) ||
+                      (job.leg_type === "RETURN" && isRenter);
+                    const isRecipient =
+                      (job.leg_type === "PICKUP" && isRenter) ||
+                      (job.leg_type === "RETURN" && isOwner);
+                    return (
+                      <div
+                        key={job.id}
+                        className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#172B40]">
+                            {job.leg_type} Delivery ({job.job_code})
+                          </span>
+                          <Badge
+                            tone={
+                              job.status === "DELIVERED" ||
+                              job.status === "RETURNED_TO_ORIGIN"
+                                ? "success"
+                                : job.status === "FAILED" ||
+                                    job.status === "CANCELLED"
+                                  ? "neutral"
+                                  : "accent"
+                            }
+                          >
+                            {job.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-[#34495E]">
+                          Delivery Fee: ₹
+                          {(job.delivery_fee_paise / 100).toFixed(0)}
+                          {job.assigned_partner
+                            ? ` • Courier: ${job.assigned_partner.display_name} (${job.assigned_partner.vehicle_type})`
+                            : " • Awaiting eligible partner"}
+                        </p>
+                        {job.failure_reason && (
+                          <p className="mt-1 text-xs text-[#B9382C]">
+                            Failure Note: {job.failure_reason}
+                          </p>
+                        )}
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {isSender && job.status === "PARTNER_TO_PICKUP" && (
+                            <Button
+                              variant="accent"
+                              disabled={acting}
+                              onClick={() =>
+                                void client
+                                  .initiateDeliveryCollectionOtp(job.id)
+                                  .then((res) => {
+                                    setNotice(
+                                      `Collection OTP issued for ${job.job_code}. Share with partner at pickup.`,
+                                    );
+                                    if (res.dev_otp)
+                                      setDevOtpHint(
+                                        `Dev Collection OTP: ${res.dev_otp}`,
+                                      );
+                                  })
+                                  .catch((e) =>
+                                    setError(
+                                      e instanceof Error
+                                        ? e.message
+                                        : "Failed to issue collection OTP.",
+                                    ),
+                                  )
+                              }
+                            >
+                              Issue Collection OTP for Courier
+                            </Button>
+                          )}
+                          {isRecipient &&
+                            (job.status === "ITEM_COLLECTED" ||
+                              job.status === "IN_TRANSIT") && (
+                              <Button
+                                variant="accent"
+                                disabled={acting}
+                                onClick={() =>
+                                  void client
+                                    .initiateDeliveryCompletionOtp(job.id)
+                                    .then((res) => {
+                                      setNotice(
+                                        `Delivery OTP issued for ${job.job_code}. Share with partner on arrival.`,
+                                      );
+                                      if (res.dev_otp)
+                                        setDevOtpHint(
+                                          `Dev Delivery OTP: ${res.dev_otp}`,
+                                        );
+                                    })
+                                    .catch((e) =>
+                                      setError(
+                                        e instanceof Error
+                                          ? e.message
+                                          : "Failed to issue delivery OTP.",
+                                      ),
+                                    )
+                                }
+                              >
+                                Issue Delivery OTP for Courier
+                              </Button>
+                            )}
+                        </div>
+                        <div className="mt-3 flex flex-wrap items-end gap-2">
+                          <Input
+                            label="Delivery Complaint (Optional)"
+                            value={complaintInputs[job.id] ?? ""}
+                            onChange={(e) =>
+                              setComplaintInputs((prev) => ({
+                                ...prev,
+                                [job.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Describe delay or issue"
+                          />
+                          <Button
+                            variant="outline"
+                            disabled={
+                              acting ||
+                              !(complaintInputs[job.id] ?? "").trim()
+                            }
+                            onClick={() =>
+                              void client
+                                .createDeliveryComplaint(
+                                  job.id,
+                                  "DELIVERY_ISSUE",
+                                  complaintInputs[job.id] ?? "",
+                                )
+                                .then(() => {
+                                  setComplaintInputs((prev) => ({
+                                    ...prev,
+                                    [job.id]: "",
+                                  }));
+                                  setNotice(
+                                    `Complaint recorded for ${job.job_code}.`,
+                                  );
+                                })
+                                .catch((e) =>
+                                  setError(
+                                    e instanceof Error
+                                      ? e.message
+                                      : "Failed to file complaint.",
+                                  ),
+                                )
+                            }
+                          >
+                            Report Issue
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
 
                   {selected.pickup_mode === "SELF" &&
                     isOwner &&

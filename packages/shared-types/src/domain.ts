@@ -9,7 +9,11 @@ export type UserRole = "OWNER" | "RENTER" | "DELIVERY_PARTNER" | "ADMIN";
 
 export type PlatformRole = "USER" | "DELIVERY_PARTNER" | "ADMIN";
 
-export type DeliveryApprovalStatus = "PENDING" | "APPROVED" | "SUSPENDED";
+export type DeliveryApprovalStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "SUSPENDED";
 
 export type FulfillmentMode = "SELF" | "DELIVERY";
 
@@ -55,12 +59,26 @@ export type RentalEventType =
 export type DeliveryLegType = "PICKUP" | "RETURN";
 
 export type DeliveryLegStatus =
-  | "REQUESTED"
-  | "ASSIGNED"
-  | "EN_ROUTE"
-  | "COMPLETED"
-  | "FAILED"
-  | "CANCELLED";
+  | "PENDING_ASSIGNMENT"
+  | "OFFERED"
+  | "ACCEPTED"
+  | "PARTNER_TO_PICKUP"
+  | "ITEM_COLLECTED"
+  | "IN_TRANSIT"
+  | "DELIVERED"
+  | "RETURNED_TO_ORIGIN"
+  | "CANCELLED"
+  | "FAILED";
+
+export type DeliveryPricingMode = "FIXED" | "DISTANCE";
+
+export type DeliveryOtpPurpose = "COLLECTION" | "DELIVERY";
+
+export type DeliveryComplaintStatus =
+  | "OPEN"
+  | "UNDER_REVIEW"
+  | "RESOLVED"
+  | "DISMISSED";
 
 export type ConditionStage = "PRE_HANDOVER" | "POST_RETURN";
 
@@ -87,9 +105,14 @@ export interface UserProfile {
 
 export interface DeliveryPartnerProfile {
   vehicle_type: string;
+  vehicle_details?: string | null;
   service_area: string;
   license_number?: string | null;
+  verification_doc_ref?: string | null;
+  contact_phone?: string | null;
+  is_available: boolean;
   approval_status: DeliveryApprovalStatus;
+  rejection_reason?: string | null;
 }
 
 export interface UserSummary {
@@ -126,8 +149,11 @@ export interface RegisterRequest {
   city?: string;
   account_type?: "STANDARD" | "DELIVERY_PARTNER";
   vehicle_type?: string;
+  vehicle_details?: string;
   service_area?: string;
   license_number?: string;
+  verification_doc_ref?: string;
+  contact_phone?: string;
 }
 
 export interface LoginRequest {
@@ -146,8 +172,12 @@ export interface UpdateProfileRequest {
 
 export interface UpdateDeliveryPartnerProfileRequest {
   vehicle_type?: string;
+  vehicle_details?: string;
   service_area?: string;
   license_number?: string;
+  verification_doc_ref?: string;
+  contact_phone?: string;
+  is_available?: boolean;
 }
 
 export interface SwitchRoleResponse {
@@ -219,6 +249,7 @@ export interface AdminUserSummary {
   is_active: boolean;
   is_verified: boolean;
   delivery_approval_status?: DeliveryApprovalStatus | null;
+  delivery_partner_profile?: DeliveryPartnerProfile | null;
   created_at: string;
 }
 
@@ -352,6 +383,9 @@ export interface RentalRequestCreate {
   proposed_deposit_paise?: number;
   pickup_mode: FulfillmentMode;
   return_mode: FulfillmentMode;
+  delivery_address?: string;
+  delivery_latitude?: number;
+  delivery_longitude?: number;
   terms_note?: string;
   initial_message?: string;
 }
@@ -363,6 +397,9 @@ export interface CounterOfferCreate {
   security_deposit_paise: number;
   pickup_mode: FulfillmentMode;
   return_mode: FulfillmentMode;
+  delivery_address?: string;
+  delivery_latitude?: number;
+  delivery_longitude?: number;
   terms_note?: string;
   message_text?: string;
 }
@@ -379,6 +416,8 @@ export interface NegotiationOffer {
   security_deposit_paise: number;
   pickup_mode: FulfillmentMode;
   return_mode: FulfillmentMode;
+  pickup_delivery_fee_paise: number;
+  return_delivery_fee_paise: number;
   terms_note?: string | null;
   status: OfferStatus;
   expires_at: string;
@@ -468,6 +507,8 @@ export interface RentalAgreement {
   agreed_terms_note?: string | null;
   pickup_mode: FulfillmentMode;
   return_mode: FulfillmentMode;
+  agreed_pickup_delivery_fee_paise: number;
+  agreed_return_delivery_fee_paise: number;
   status: RentalStatus;
   confirmed_at: string;
   pickup_verified_at?: string | null;
@@ -488,6 +529,127 @@ export interface RentalOtpInitiateResponse {
   purpose: RentalOtpPurpose;
   expires_at: string;
   dev_otp?: string | null;
+}
+
+export interface DeliveryPricingConfig {
+  id: string;
+  code: string;
+  name: string;
+  city?: string | null;
+  currency: string;
+  pricing_mode: DeliveryPricingMode;
+  base_pickup_fee_paise: number;
+  base_return_fee_paise: number;
+  per_km_rate_paise: number;
+  min_fee_paise: number;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export interface DeliveryQuote {
+  item_id: string;
+  pricing_rule_code: string;
+  currency: string;
+  pricing_mode: DeliveryPricingMode;
+  estimated_distance_km?: number | null;
+  pickup_delivery_fee_paise: number;
+  return_delivery_fee_paise: number;
+  total_delivery_fee_paise: number;
+}
+
+export interface DeliveryJobEvent {
+  id: string;
+  job_id: string;
+  actor_id?: string | null;
+  event_type: string;
+  from_status?: DeliveryLegStatus | null;
+  to_status?: DeliveryLegStatus | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AssignedPartnerPublic {
+  partner_id: string;
+  display_name: string;
+  vehicle_type: string;
+  vehicle_details?: string | null;
+}
+
+export interface DeliveryJob {
+  id: string;
+  job_code: string;
+  rental_id: string;
+  rental_code: string;
+  leg_type: DeliveryLegType;
+  status: DeliveryLegStatus;
+  assigned_partner_id?: string | null;
+  offered_to_partner_id?: string | null;
+  offer_expires_at?: string | null;
+  assigned_partner?: AssignedPartnerPublic | null;
+  city: string;
+  service_area: string;
+  origin_neighborhood?: string | null;
+  destination_neighborhood?: string | null;
+  origin_address?: string | null;
+  destination_address?: string | null;
+  estimated_distance_km?: number | null;
+  currency: string;
+  delivery_fee_paise: number;
+  pricing_rule_code: string;
+  accepted_at?: string | null;
+  collected_at?: string | null;
+  in_transit_at?: string | null;
+  completed_at?: string | null;
+  failed_at?: string | null;
+  cancelled_at?: string | null;
+  failure_reason?: string | null;
+  cancellation_reason?: string | null;
+  events: DeliveryJobEvent[];
+  created_at: string;
+}
+
+export interface DeliveryPartnerSummary {
+  available_jobs_count: number;
+  assigned_jobs_count: number;
+  active_jobs_count: number;
+  completed_jobs_count: number;
+  cancelled_or_failed_jobs_count: number;
+  recorded_completed_fees_paise: number;
+  currency: string;
+}
+
+export interface DeliveryOtpInitiateResponse {
+  job_id: string;
+  purpose: DeliveryOtpPurpose;
+  expires_at: string;
+  dev_otp?: string | null;
+}
+
+export interface DeliveryComplaint {
+  id: string;
+  job_id: string;
+  rental_id: string;
+  reported_by_user_id: string;
+  reason_code: string;
+  description: string;
+  status: DeliveryComplaintStatus;
+  resolution_notes?: string | null;
+  resolved_by_admin_id?: string | null;
+  created_at: string;
+}
+
+export interface AdminDeliveryMetrics {
+  pending_partners: number;
+  approved_partners: number;
+  rejected_partners: number;
+  suspended_partners: number;
+  total_jobs: number;
+  pending_assignment_jobs: number;
+  active_jobs: number;
+  completed_jobs: number;
+  failed_jobs: number;
+  open_complaints: number;
+  recorded_completed_fees_paise: number;
 }
 
 export interface RentalPassSummary {

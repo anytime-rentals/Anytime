@@ -18,7 +18,7 @@
   - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `role` (`OWNER | RENTER | DELIVERY_PARTNER | ADMIN`), `is_active`, `granted_by_user_id` (nullable FK `users.id`)
   - Unique constraint on `(user_id, role)`; standard registration grants both `OWNER` and `RENTER` under one account
 - **`delivery_partner_profiles`**
-  - `id` (UUID PK), `user_id` (FK `users.id`, unique), `vehicle_type`, `service_area`, `license_number`, `approval_status` (`PENDING | APPROVED | SUSPENDED`)
+  - `id` (UUID PK), `user_id` (FK `users.id`, unique), `vehicle_type`, `vehicle_details`, `service_area`, `license_number`, `verification_doc_ref`, `contact_phone`, `is_available` (bool), `approval_status` (`PENDING | APPROVED | REJECTED | SUSPENDED`), `rejection_reason`, `approved_at`, `approved_by_admin_id`
 - **`auth_sessions`**
   - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `refresh_token_hash` (unique), `active_role`, `expires_at`, `revoked_at`, `user_agent`, `ip_address`
 - **`password_reset_tokens`**
@@ -51,13 +51,13 @@
   - Check constraint: `owner_id <> renter_id`
 - **`negotiation_offers`** (immutable offer & counter-offer history)
   - `id` (UUID PK), `negotiation_id` (FK `rental_negotiations.id`, indexed), `offered_by_user_id` (FK `users.id`), `offer_number` (unique per negotiation)
-  - `start_at`, `end_at`, `daily_rate_paise`, `total_rental_paise`, `security_deposit_paise`, `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`), `terms_note`, `status` (`PENDING | SUPERSEDED | ACCEPTED | REJECTED | EXPIRED`), `expires_at`
+  - `start_at`, `end_at`, `daily_rate_paise`, `total_rental_paise`, `security_deposit_paise`, `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`), `pickup_delivery_fee_paise`, `return_delivery_fee_paise`, `delivery_address`, `delivery_latitude`, `delivery_longitude`, `terms_note`, `status` (`PENDING | SUPERSEDED | ACCEPTED | REJECTED | EXPIRED`), `expires_at`
 - **`negotiation_messages`**
   - `id` (UUID PK), `negotiation_id` (FK `rental_negotiations.id`, indexed), `sender_id` (FK `users.id`), `offer_id` (nullable FK `negotiation_offers.id`), `message_text`
 - **`rentals`**
   - `id` (UUID PK), `rental_code` (unique non-guessable **Rental ID**, e.g. `RNT-7K9P2M4X8Q`)
   - `negotiation_id` (unique FK `rental_negotiations.id`), `accepted_offer_id` (FK `negotiation_offers.id`), `item_id` (FK `items.id`, indexed), `owner_id` (FK `users.id`, indexed), `renter_id` (FK `users.id`, indexed)
-  - Immutable snapshot: `item_title_snapshot`, `item_category_snapshot`, `currency`, `start_at`, `end_at`, `agreed_daily_rate_paise`, `agreed_total_rental_paise`, `agreed_deposit_paise`, `agreed_terms_note`
+  - Immutable snapshot: `item_title_snapshot`, `item_category_snapshot`, `currency`, `start_at`, `end_at`, `agreed_daily_rate_paise`, `agreed_total_rental_paise`, `agreed_deposit_paise`, `agreed_pickup_delivery_fee_paise`, `agreed_return_delivery_fee_paise`, `delivery_address_snapshot`, `delivery_latitude`, `delivery_longitude`, `agreed_terms_note`
   - Independent modes: `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`)
   - `status` (`CONFIRMED | PICKUP_PENDING | ACTIVE | RETURN_PENDING | RETURNED | COMPLETED | DISPUTED | CANCELLED`), `confirmed_at`, `pickup_verified_at`, `return_verified_at`, `cancelled_at`, `cancelled_by_user_id`, `cancellation_reason`
 - **`rental_passes`**
@@ -66,11 +66,25 @@
   - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `purpose` (`PICKUP | RETURN`), `otp_hash` (HMAC-SHA256), `otp_salt`, `issued_by_user_id`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `cooldown_until`, `verified_at`, `verified_by_user_id`, `invalidated_at`
 - **`rental_events`**
   - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `actor_id` (nullable FK `users.id`), `event_type`, `from_status`, `to_status`, `metadata_json`
-- **`delivery_legs`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`), `leg_type` (`PICKUP | RETURN`), `partner_id` (FK `users.id`, nullable)
-  - `status` (`REQUESTED | ASSIGNED | EN_ROUTE | COMPLETED | FAILED | CANCELLED`)
-  - `pickup_address`, `dropoff_address`, `fee_cents`, `assigned_at`, `completed_at`
-  - Unique constraint on `(rental_id, leg_type)` when active
+
+### Optional Delivery Partner Operations & Admin Audit (Implemented in M4)
+- **`delivery_pricing_configs`**
+  - `id` (UUID PK), `code` (unique, e.g. `DEFAULT_INR`), `name`, `city` (nullable indexed), `currency`, `pricing_mode` (`FIXED | DISTANCE`), `base_pickup_fee_paise`, `base_return_fee_paise`, `per_km_rate_paise`, `min_fee_paise` (all `>= 0` check constraints), `is_default`, `is_active`
+- **`delivery_jobs`**
+  - `id` (UUID PK), `job_code` (unique, indexed), `rental_id` (FK `rentals.id`, indexed), `rental_code` (indexed), `leg_type` (`PICKUP | RETURN`), `status` (`PENDING_ASSIGNMENT | OFFERED | ACCEPTED | PARTNER_TO_PICKUP | ITEM_COLLECTED | IN_TRANSIT | DELIVERED | RETURNED_TO_ORIGIN | CANCELLED | FAILED`, indexed)
+  - Assignment: `assigned_partner_id` (FK `users.id`), `offered_to_partner_id` (FK `users.id`), `offer_expires_at`
+  - Privacy & route fields: `city`, `service_area`, `origin_neighborhood`, `destination_neighborhood`, `origin_address`, `destination_address`, `estimated_distance_km`
+  - Fee snapshot: `currency`, `delivery_fee_paise` (`>= 0`), `pricing_rule_code`
+  - Lifecycle timestamps/reasons: `accepted_at`, `collected_at`, `in_transit_at`, `completed_at`, `failed_at`, `cancelled_at`, `failure_reason`, `cancellation_reason`
+  - Unique constraint on `(rental_id, leg_type)` preventing duplicate pickup/return legs
+- **`delivery_job_otps`**
+  - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `purpose` (`COLLECTION | DELIVERY`), `otp_hash`, `otp_salt`, `issued_by_user_id`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `cooldown_until`, `verified_at`, `verified_by_user_id`, `invalidated_at`
+- **`delivery_job_events`**
+  - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `actor_id` (nullable FK `users.id`), `event_type`, `from_status`, `to_status`, `metadata_json`
+- **`delivery_complaints`**
+  - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `rental_id` (FK `rentals.id`, indexed), `reported_by_user_id` (FK `users.id`), `reason_code`, `description`, `status` (`OPEN | UNDER_REVIEW | RESOLVED | DISMISSED`, indexed), `resolution_notes`, `resolved_by_admin_id`
+- **`admin_audit_logs`**
+  - `id` (UUID PK), `actor_admin_id` (FK `users.id`, indexed), `action` (indexed), `entity_type`, `entity_id`, `metadata_json`
 - **`condition_evidence`**
   - `id` (UUID PK), `rental_id` (FK `rentals.id`), `uploaded_by_id` (FK `users.id`), `stage` (`PRE_HANDOVER | POST_RETURN`), `object_key`, `media_type`, `notes`
 
@@ -90,4 +104,4 @@
 - **No Sale Columns:** `items` and `rentals` contain strictly rental pricing and deposit fields.
 - **Self-Fulfillment Guarantee:** Check constraints on `items` ensure `allows_self_pickup = true` and `allows_self_return = true`.
 - **Overlap Prevention:** Confirmed rentals insert a corresponding `item_availability_blocks` row; M2/M3 will enforce non-overlapping date ranges (`EXCLUDE USING gist` or transactional row locking + range check).
-- **Indexes:** Geospatial/city index on `items(city, is_active)`, composite index on `rentals(owner_id, status)` and `rentals(renter_id, status)`, unique index on `rentals(rental_code)`, and index on `delivery_legs(status, leg_type)`.
+- **Indexes:** Geospatial/city index on `items(city, is_active)`, composite index on `rentals(owner_id, status)` and `rentals(renter_id, status)`, unique index on `rentals(rental_code)`, unique `(rental_id, leg_type)` constraint on `delivery_jobs`, and indexes on `delivery_jobs(status, leg_type, city)`.
