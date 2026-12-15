@@ -7,14 +7,13 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.config import get_settings
-from app.core.enums import RentalOtpPurpose, RentalStatus
+from app.core.enums import HandoverType, RentalStatus
 from app.database import get_session_factory
 from app.main import create_app
-from app.models import Item, Rental, RentalNegotiation, RentalOtp, User
-from app.modules.rentals.security_utils import hash_otp
+from app.models import Item, Rental, RentalNegotiation, User
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_POSTGRES_TESTS") != "1",
@@ -28,7 +27,6 @@ def _pg_client() -> TestClient:
 
 
 def test_postgres_m3_end_to_end_and_concurrent_confirmation_lock() -> None:
-    settings = get_settings()
     with _pg_client() as client:
         unique_tag = datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
         owner_email = f"pg_owner_{unique_tag}@example.com"
@@ -134,76 +132,56 @@ def test_postgres_m3_end_to_end_and_concurrent_confirmation_lock() -> None:
             else r2_token
         )
 
-        # Complete SELF pickup and SELF return against live PostgreSQL.
-        init_pickup = client.post(
-            f"/api/v1/rentals/{winning_rental_id}/pickup/initiate",
-            headers={"Authorization": f"Bearer {owner_token}"},
-            json={"rental_pass_token": winning_pass},
+        # Complete SELF pickup and SELF return via In-App Handover Codes against live PostgreSQL.
+        gen_pickup = client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {winning_renter_token}"},
+            json={
+                "rental_id": winning_rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "rental_pass_token": winning_pass,
+            },
         )
-        assert init_pickup.status_code == 200
-
-        session = get_session_factory()()
-        try:
-            pickup_otp = session.scalar(
-                select(RentalOtp).where(
-                    RentalOtp.rental_id == UUID(winning_rental_id),
-                    RentalOtp.purpose == RentalOtpPurpose.PICKUP.value,
-                )
-            )
-            assert pickup_otp is not None
-            pickup_otp.otp_hash = hash_otp(
-                rental_id=UUID(winning_rental_id),
-                purpose=RentalOtpPurpose.PICKUP.value,
-                salt=pickup_otp.otp_salt,
-                otp="112233",
-                secret_key=settings.jwt_secret_key,
-            )
-            session.commit()
-        finally:
-            session.close()
+        assert gen_pickup.status_code == 200
+        pickup_code = gen_pickup.json()["handover_code"]
 
         active_res = client.post(
-            f"/api/v1/rentals/{winning_rental_id}/pickup/verify",
-            headers={"Authorization": f"Bearer {winning_renter_token}"},
-            json={"otp": "112233", "rental_pass_token": winning_pass},
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": winning_rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "handover_code": pickup_code,
+                "rental_pass_token": winning_pass,
+            },
         )
         assert active_res.status_code == 200
-        assert active_res.json()["status"] == RentalStatus.ACTIVE.value
+        assert active_res.json()["rental"]["status"] == RentalStatus.ACTIVE.value
 
-        init_return = client.post(
-            f"/api/v1/rentals/{winning_rental_id}/return/initiate",
-            headers={"Authorization": f"Bearer {winning_renter_token}"},
-            json={"rental_pass_token": winning_pass},
+        gen_return = client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": winning_rental_id,
+                "handover_type": HandoverType.SELF_RETURN.value,
+                "rental_pass_token": winning_pass,
+            },
         )
-        assert init_return.status_code == 200
-
-        session = get_session_factory()()
-        try:
-            return_otp = session.scalar(
-                select(RentalOtp).where(
-                    RentalOtp.rental_id == UUID(winning_rental_id),
-                    RentalOtp.purpose == RentalOtpPurpose.RETURN.value,
-                )
-            )
-            assert return_otp is not None
-            return_otp.otp_hash = hash_otp(
-                rental_id=UUID(winning_rental_id),
-                purpose=RentalOtpPurpose.RETURN.value,
-                salt=return_otp.otp_salt,
-                otp="445566",
-                secret_key=settings.jwt_secret_key,
-            )
-            session.commit()
-        finally:
-            session.close()
+        assert gen_return.status_code == 200
+        return_code = gen_return.json()["handover_code"]
 
         returned_res = client.post(
-            f"/api/v1/rentals/{winning_rental_id}/return/verify",
-            headers={"Authorization": f"Bearer {owner_token}"},
-            json={"otp": "445566", "rental_pass_token": winning_pass},
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {winning_renter_token}"},
+            json={
+                "rental_id": winning_rental_id,
+                "handover_type": HandoverType.SELF_RETURN.value,
+                "handover_code": return_code,
+                "rental_pass_token": winning_pass,
+            },
         )
         assert returned_res.status_code == 200
-        assert returned_res.json()["status"] == RentalStatus.RETURNED.value
+        assert returned_res.json()["rental"]["status"] == RentalStatus.RETURNED.value
 
         # Cleanup test rows created in live Postgres so dev DB stays tidy.
         session = get_session_factory()()

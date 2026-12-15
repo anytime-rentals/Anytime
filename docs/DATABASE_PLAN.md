@@ -23,6 +23,8 @@
   - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `refresh_token_hash` (unique), `active_role`, `expires_at`, `revoked_at`, `user_agent`, `ip_address`
 - **`password_reset_tokens`**
   - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `token_hash` (unique), `expires_at`, `used_at`
+- **`auth_otps`** (strictly registration/login verification OTPs; never handovers)
+  - `id` (UUID PK), `user_id` (FK `users.id`, indexed), `purpose` (`REGISTRATION_VERIFICATION | LOGIN_VERIFICATION`), `otp_hash`, `otp_salt`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `verified_at`, `invalidated_at`
 
 ### Configurable Memberships (Implemented in M1)
 - **`membership_plans`**
@@ -62,8 +64,7 @@
   - `status` (`CONFIRMED | PICKUP_PENDING | ACTIVE | RETURN_PENDING | RETURNED | COMPLETED | DISPUTED | CANCELLED`), `confirmed_at`, `pickup_verified_at`, `return_verified_at`, `cancelled_at`, `cancelled_by_user_id`, `cancellation_reason`
 - **`rental_passes`**
   - `id` (UUID PK), `rental_id` (unique FK `rentals.id`), `pass_token_hash` (unique SHA-256 hash), `pass_nonce`, `expires_at`, `revoked_at`, `revoked_reason`, `last_verified_at`
-- **`rental_otps`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `purpose` (`PICKUP | RETURN`), `otp_hash` (HMAC-SHA256), `otp_salt`, `issued_by_user_id`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `cooldown_until`, `verified_at`, `verified_by_user_id`, `invalidated_at`
+- **`rental_otps`** *(archived M3 legacy table retained read-only for historical audit; superseded by `handover_verifications` in migration `20261215_0005`)*
 - **`rental_events`**
   - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `actor_id` (nullable FK `users.id`), `event_type`, `from_status`, `to_status`, `metadata_json`
 
@@ -77,8 +78,12 @@
   - Fee snapshot: `currency`, `delivery_fee_paise` (`>= 0`), `pricing_rule_code`
   - Lifecycle timestamps/reasons: `accepted_at`, `collected_at`, `in_transit_at`, `completed_at`, `failed_at`, `cancelled_at`, `failure_reason`, `cancellation_reason`
   - Unique constraint on `(rental_id, leg_type)` preventing duplicate pickup/return legs
-- **`delivery_job_otps`**
-  - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `purpose` (`COLLECTION | DELIVERY`), `otp_hash`, `otp_salt`, `issued_by_user_id`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `cooldown_until`, `verified_at`, `verified_by_user_id`, `invalidated_at`
+- **`delivery_job_otps`** *(archived M4 legacy table retained read-only for historical audit; superseded by `handover_verifications` in migration `20261215_0005`)*
+- **`handover_verifications`** *(Unified M3 + M4 In-App Handover Code system, migration `20261215_0005`)*
+  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `delivery_job_id` (nullable FK `delivery_jobs.id`, indexed)
+  - `handover_type` (`SELF_PICKUP | SELF_RETURN | DELIVERY_PICKUP_COLLECTION | DELIVERY_PICKUP_DROPOFF | DELIVERY_RETURN_COLLECTION | DELIVERY_RETURN_DROPOFF`)
+  - Explicit roles: `giver_user_id` (FK `users.id`, verifier), `receiver_user_id` (FK `users.id`, code recipient); DB check `giver_user_id <> receiver_user_id`
+  - Security: `code_hash` (HMAC-SHA256), `code_salt`, `expires_at` (5 min), `attempt_count`, `max_attempts` (5), `last_attempt_at`, `cooldown_until`, `status` (`PENDING | VERIFIED | EXPIRED | LOCKED | SUPERSEDED | CANCELLED`), `verified_at`, `invalidated_at`
 - **`delivery_job_events`**
   - `id` (UUID PK), `job_id` (FK `delivery_jobs.id`, indexed), `actor_id` (nullable FK `users.id`), `event_type`, `from_status`, `to_status`, `metadata_json`
 - **`delivery_complaints`**

@@ -9,7 +9,6 @@ from app.core.enums import (
     DeliveryEventType,
     DeliveryLegStatus,
     DeliveryLegType,
-    DeliveryOtpPurpose,
     DeliveryPricingMode,
 )
 
@@ -148,21 +147,6 @@ class DeliveryJobActionReasonRequest(BaseModel):
     """Reason for rejecting or failing a delivery job."""
 
     reason: str = Field(min_length=3, max_length=255)
-
-
-class DeliveryOtpInitiateOut(BaseModel):
-    """Result of issuing a collection or delivery verification OTP."""
-
-    job_id: UUID
-    purpose: DeliveryOtpPurpose
-    expires_at: datetime
-    dev_otp: str | None = None
-
-
-class DeliveryOtpVerifyRequest(BaseModel):
-    """Partner submits collection or delivery verification OTP."""
-
-    otp: str = Field(min_length=4, max_length=12, pattern=r"^\d+$")
 
 
 class DeliveryJobAssignRequest(BaseModel):

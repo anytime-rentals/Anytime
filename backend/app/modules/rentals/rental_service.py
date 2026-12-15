@@ -11,33 +11,29 @@ from app.core.deps import ensure_utc
 from app.core.enums import (
     AvailabilityBlockReason,
     FulfillmentMode,
+    HandoverVerificationStatus,
     RentalEventType,
-    RentalOtpPurpose,
     RentalStatus,
 )
 from app.core.exceptions import AnytimeError
 from app.core.security import hash_token
 from app.models import (
+    HandoverVerification,
     Item,
     ItemAvailabilityBlock,
     NegotiationOffer,
     Rental,
     RentalEvent,
     RentalNegotiation,
-    RentalOtp,
     RentalPass,
     User,
 )
 from app.modules.rentals.security_utils import (
     derive_rental_pass_token,
-    generate_numeric_otp,
     generate_rental_code,
-    hash_otp,
-    verify_otp_hash,
 )
 from app.schemas import (
     RentalEventOut,
-    RentalOtpInitiateResponse,
     RentalOut,
     RentalPassSummaryOut,
     RentalPassTokenOut,
@@ -549,17 +545,17 @@ def cancel_rental(
             )
         )
 
-    active_otps = list(
+    pending_handovers = list(
         db.scalars(
-            select(RentalOtp).where(
-                RentalOtp.rental_id == rental.id,
-                RentalOtp.verified_at.is_(None),
-                RentalOtp.invalidated_at.is_(None),
+            select(HandoverVerification).where(
+                HandoverVerification.rental_id == rental.id,
+                HandoverVerification.status == HandoverVerificationStatus.PENDING.value,
             )
         ).all()
     )
-    for otp_row in active_otps:
-        otp_row.invalidated_at = now
+    for handover in pending_handovers:
+        handover.status = HandoverVerificationStatus.CANCELLED.value
+        handover.invalidated_at = now
 
     db.add(
         RentalEvent(
@@ -573,384 +569,3 @@ def cancel_rental(
     )
     db.commit()
     return serialize_rental(load_rental_for_participant(db, rental_id=rental.id, user_id=user_id))
-
-
-def _issue_rental_otp(
-    db: Session,
-    *,
-    rental: Rental,
-    actor_id: UUID,
-    purpose: RentalOtpPurpose,
-    pass_token: str,
-    next_status: RentalStatus,
-    event_type: RentalEventType,
-    settings: Settings,
-) -> RentalOtpInitiateResponse:
-    """Shared OTP issuance flow for SELF pickup and SELF return."""
-    _assert_active_pass(rental, pass_token=pass_token)
-    now = datetime.now(UTC)
-
-    latest_unverified = db.scalar(
-        select(RentalOtp)
-        .where(
-            RentalOtp.rental_id == rental.id,
-            RentalOtp.purpose == purpose.value,
-            RentalOtp.verified_at.is_(None),
-            RentalOtp.invalidated_at.is_(None),
-        )
-        .order_by(RentalOtp.created_at.desc())
-    )
-    if latest_unverified is not None:
-        cooldown_until = ensure_utc(latest_unverified.created_at) + timedelta(
-            seconds=settings.otp_resend_cooldown_seconds
-        )
-        if cooldown_until > now and latest_unverified.attempt_count == 0:
-            raise AnytimeError(
-                code="OTP_COOLDOWN_ACTIVE",
-                message="Please wait before requesting another OTP.",
-                status_code=429,
-            )
-        latest_unverified.invalidated_at = now
-
-    raw_otp = generate_numeric_otp(settings.otp_length)
-    salt = secrets.token_hex(16)
-    expires_at = now + timedelta(seconds=settings.otp_expiry_seconds)
-
-    otp_row = RentalOtp(
-        rental_id=rental.id,
-        purpose=purpose.value,
-        otp_hash=hash_otp(
-            rental_id=rental.id,
-            purpose=purpose.value,
-            salt=salt,
-            otp=raw_otp,
-            secret_key=settings.jwt_secret_key,
-        ),
-        otp_salt=salt,
-        issued_by_user_id=actor_id,
-        expires_at=expires_at,
-        max_attempts=settings.otp_max_attempts,
-    )
-    db.add(otp_row)
-
-    prev_status = rental.status
-    rental.status = next_status.value
-    db.add(
-        RentalEvent(
-            rental_id=rental.id,
-            actor_id=actor_id,
-            event_type=event_type.value,
-            from_status=prev_status,
-            to_status=next_status.value,
-            metadata_json={"purpose": purpose.value, "expires_at": expires_at.isoformat()},
-        )
-    )
-    db.commit()
-
-    refreshed = load_rental_for_participant(db, rental_id=rental.id, user_id=actor_id)
-    dev_otp = (
-        raw_otp
-        if settings.app_env in ("development", "test") and settings.expose_dev_otp
-        else None
-    )
-    return RentalOtpInitiateResponse(
-        rental=serialize_rental(refreshed),
-        purpose=purpose,
-        expires_at=expires_at,
-        dev_otp=dev_otp,
-    )
-
-
-def _verify_rental_otp(
-    db: Session,
-    *,
-    rental: Rental,
-    actor_id: UUID,
-    purpose: RentalOtpPurpose,
-    candidate_otp: str,
-    pass_token: str,
-    next_status: RentalStatus,
-    event_type: RentalEventType,
-    settings: Settings,
-) -> RentalOut:
-    """Shared OTP verification flow enforcing expiry, attempt limits, and no reuse."""
-    _assert_active_pass(rental, pass_token=pass_token)
-    now = datetime.now(UTC)
-
-    otp_row = db.scalar(
-        select(RentalOtp)
-        .where(
-            RentalOtp.rental_id == rental.id,
-            RentalOtp.purpose == purpose.value,
-            RentalOtp.invalidated_at.is_(None),
-        )
-        .order_by(RentalOtp.created_at.desc())
-    )
-    if otp_row is None:
-        raise AnytimeError(
-            code="OTP_NOT_FOUND",
-            message=f"No {purpose.value.lower()} OTP has been issued for this rental.",
-            status_code=400,
-        )
-    if otp_row.verified_at is not None:
-        raise AnytimeError(
-            code="OTP_ALREADY_USED",
-            message="This OTP has already been verified and cannot be reused.",
-            status_code=400,
-        )
-    if ensure_utc(otp_row.expires_at) <= now:
-        raise AnytimeError(
-            code="OTP_EXPIRED",
-            message="This OTP has expired. Request a new OTP.",
-            status_code=400,
-        )
-    if otp_row.attempt_count >= otp_row.max_attempts:
-        raise AnytimeError(
-            code="OTP_ATTEMPTS_EXCEEDED",
-            message="Maximum OTP verification attempts exceeded. Issue a new OTP.",
-            status_code=429,
-        )
-    if otp_row.cooldown_until is not None and ensure_utc(otp_row.cooldown_until) > now:
-        raise AnytimeError(
-            code="OTP_COOLDOWN_ACTIVE",
-            message="Too many incorrect attempts. Wait before retrying.",
-            status_code=429,
-        )
-
-    is_valid = verify_otp_hash(
-        rental_id=rental.id,
-        purpose=purpose.value,
-        salt=otp_row.otp_salt,
-        candidate_otp=candidate_otp,
-        expected_hash=otp_row.otp_hash,
-        secret_key=settings.jwt_secret_key,
-    )
-    if not is_valid:
-        otp_row.attempt_count += 1
-        otp_row.last_attempt_at = now
-        if otp_row.attempt_count >= otp_row.max_attempts:
-            db.commit()
-            raise AnytimeError(
-                code="OTP_ATTEMPTS_EXCEEDED",
-                message="Maximum OTP verification attempts exceeded. Issue a new OTP.",
-                status_code=429,
-            )
-        if otp_row.attempt_count >= 3:
-            otp_row.cooldown_until = now + timedelta(seconds=15)
-        db.commit()
-        raise AnytimeError(
-            code="INVALID_OTP",
-            message="Incorrect OTP code.",
-            status_code=400,
-            details={"attempts_remaining": otp_row.max_attempts - otp_row.attempt_count},
-        )
-
-    otp_row.verified_at = now
-    otp_row.verified_by_user_id = actor_id
-    prev_status = rental.status
-    rental.status = next_status.value
-    if purpose == RentalOtpPurpose.PICKUP:
-        rental.pickup_verified_at = now
-    else:
-        rental.return_verified_at = now
-
-    db.add(
-        RentalEvent(
-            rental_id=rental.id,
-            actor_id=actor_id,
-            event_type=event_type.value,
-            from_status=prev_status,
-            to_status=next_status.value,
-            metadata_json={"purpose": purpose.value, "verified_at": now.isoformat()},
-        )
-    )
-    db.commit()
-    return serialize_rental(
-        load_rental_for_participant(db, rental_id=rental.id, user_id=actor_id)
-    )
-
-
-def initiate_self_pickup(
-    db: Session,
-    *,
-    owner_id: UUID,
-    rental_id: UUID,
-    pass_token: str,
-    settings: Settings,
-) -> RentalOtpInitiateResponse:
-    """Owner initiates SELF pickup handover and generates a pickup OTP."""
-    rental = load_rental_for_participant(
-        db, rental_id=rental_id, user_id=owner_id, for_update=True
-    )
-    if rental.owner_id != owner_id:
-        raise AnytimeError(
-            code="FORBIDDEN",
-            message="Only the item owner can initiate pickup verification.",
-            status_code=403,
-        )
-    if rental.pickup_mode != FulfillmentMode.SELF.value:
-        raise AnytimeError(
-            code="FULFILLMENT_MODE_MISMATCH",
-            message="Pickup mode is DELIVERY; partner delivery legs are handled in M4.",
-            status_code=409,
-        )
-    if rental.status not in (
-        RentalStatus.CONFIRMED.value,
-        RentalStatus.PICKUP_PENDING.value,
-    ):
-        raise AnytimeError(
-            code="INVALID_STATE_TRANSITION",
-            message=f"Cannot initiate pickup when rental status is {rental.status}.",
-            status_code=409,
-        )
-
-    return _issue_rental_otp(
-        db,
-        rental=rental,
-        actor_id=owner_id,
-        purpose=RentalOtpPurpose.PICKUP,
-        pass_token=pass_token,
-        next_status=RentalStatus.PICKUP_PENDING,
-        event_type=RentalEventType.PICKUP_INITIATED,
-        settings=settings,
-    )
-
-
-def verify_self_pickup(
-    db: Session,
-    *,
-    renter_id: UUID,
-    rental_id: UUID,
-    otp: str,
-    pass_token: str,
-    settings: Settings,
-) -> RentalOut:
-    """Renter completes SELF pickup OTP verification -> transitions rental to ACTIVE."""
-    rental = load_rental_for_participant(
-        db, rental_id=rental_id, user_id=renter_id, for_update=True
-    )
-    if rental.renter_id != renter_id:
-        raise AnytimeError(
-            code="FORBIDDEN",
-            message="Only the renter can complete pickup OTP verification.",
-            status_code=403,
-        )
-    if rental.pickup_mode != FulfillmentMode.SELF.value:
-        raise AnytimeError(
-            code="FULFILLMENT_MODE_MISMATCH",
-            message="Pickup mode is DELIVERY; partner delivery legs are handled in M4.",
-            status_code=409,
-        )
-    if rental.status != RentalStatus.PICKUP_PENDING.value:
-        raise AnytimeError(
-            code="INVALID_STATE_TRANSITION",
-            message=(
-                f"Pickup verification requires PICKUP_PENDING status (current: {rental.status})."
-            ),
-            status_code=409,
-        )
-
-    return _verify_rental_otp(
-        db,
-        rental=rental,
-        actor_id=renter_id,
-        purpose=RentalOtpPurpose.PICKUP,
-        candidate_otp=otp,
-        pass_token=pass_token,
-        next_status=RentalStatus.ACTIVE,
-        event_type=RentalEventType.PICKUP_VERIFIED,
-        settings=settings,
-    )
-
-
-def initiate_self_return(
-    db: Session,
-    *,
-    renter_id: UUID,
-    rental_id: UUID,
-    pass_token: str,
-    settings: Settings,
-) -> RentalOtpInitiateResponse:
-    """Renter initiates SELF return and generates a return OTP."""
-    rental = load_rental_for_participant(
-        db, rental_id=rental_id, user_id=renter_id, for_update=True
-    )
-    if rental.renter_id != renter_id:
-        raise AnytimeError(
-            code="FORBIDDEN",
-            message="Only the renter can initiate self-return.",
-            status_code=403,
-        )
-    if rental.return_mode != FulfillmentMode.SELF.value:
-        raise AnytimeError(
-            code="FULFILLMENT_MODE_MISMATCH",
-            message="Return mode is DELIVERY; partner return legs are handled in M4.",
-            status_code=409,
-        )
-    if rental.status not in (
-        RentalStatus.ACTIVE.value,
-        RentalStatus.RETURN_PENDING.value,
-    ):
-        raise AnytimeError(
-            code="INVALID_STATE_TRANSITION",
-            message=f"Cannot initiate return when rental status is {rental.status}.",
-            status_code=409,
-        )
-
-    return _issue_rental_otp(
-        db,
-        rental=rental,
-        actor_id=renter_id,
-        purpose=RentalOtpPurpose.RETURN,
-        pass_token=pass_token,
-        next_status=RentalStatus.RETURN_PENDING,
-        event_type=RentalEventType.RETURN_INITIATED,
-        settings=settings,
-    )
-
-
-def verify_self_return(
-    db: Session,
-    *,
-    owner_id: UUID,
-    rental_id: UUID,
-    otp: str,
-    pass_token: str,
-    settings: Settings,
-) -> RentalOut:
-    """Owner verifies SELF return OTP -> transitions rental to RETURNED."""
-    rental = load_rental_for_participant(
-        db, rental_id=rental_id, user_id=owner_id, for_update=True
-    )
-    if rental.owner_id != owner_id:
-        raise AnytimeError(
-            code="FORBIDDEN",
-            message="Only the item owner can complete return OTP verification.",
-            status_code=403,
-        )
-    if rental.return_mode != FulfillmentMode.SELF.value:
-        raise AnytimeError(
-            code="FULFILLMENT_MODE_MISMATCH",
-            message="Return mode is DELIVERY; partner return legs are handled in M4.",
-            status_code=409,
-        )
-    if rental.status != RentalStatus.RETURN_PENDING.value:
-        raise AnytimeError(
-            code="INVALID_STATE_TRANSITION",
-            message=(
-                f"Return verification requires RETURN_PENDING status (current: {rental.status})."
-            ),
-            status_code=409,
-        )
-
-    return _verify_rental_otp(
-        db,
-        rental=rental,
-        actor_id=owner_id,
-        purpose=RentalOtpPurpose.RETURN,
-        candidate_otp=otp,
-        pass_token=pass_token,
-        next_status=RentalStatus.RETURNED,
-        event_type=RentalEventType.RETURN_VERIFIED,
-        settings=settings,
-    )

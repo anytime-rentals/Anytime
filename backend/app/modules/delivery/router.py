@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
 from app.core.deps import AuthContext, require_roles
 from app.core.enums import FulfillmentMode, UserRole
 from app.database import get_db
@@ -22,19 +21,11 @@ from app.modules.delivery.job_service import (
     reject_delivery_job,
 )
 from app.modules.delivery.pricing_service import get_delivery_quote_for_item_id
-from app.modules.delivery.verification_service import (
-    initiate_collection_otp,
-    initiate_delivery_otp,
-    verify_collection_otp,
-    verify_delivery_otp,
-)
 from app.schemas import (
     DeliveryComplaintCreateRequest,
     DeliveryComplaintOut,
     DeliveryJobActionReasonRequest,
     DeliveryJobOut,
-    DeliveryOtpInitiateOut,
-    DeliveryOtpVerifyRequest,
     DeliveryPartnerSummaryOut,
     DeliveryQuoteOut,
 )
@@ -166,42 +157,6 @@ def post_en_route_pickup(
     return mark_partner_to_pickup(db, partner_id=auth_ctx.user.id, job_id=job_id)
 
 
-@router.post("/jobs/{job_id}/collection/initiate", response_model=DeliveryOtpInitiateOut)
-def post_initiate_collection(
-    job_id: UUID,
-    auth_ctx: Annotated[
-        AuthContext, Depends(require_roles(UserRole.OWNER, UserRole.RENTER))
-    ],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> DeliveryOtpInitiateOut:
-    """Sender initiates collection OTP for courier handover."""
-    return initiate_collection_otp(
-        db,
-        actor_id=auth_ctx.user.id,
-        job_id=job_id,
-        settings=settings,
-    )
-
-
-@router.post("/jobs/{job_id}/collection/verify", response_model=DeliveryJobOut)
-def post_verify_collection(
-    job_id: UUID,
-    payload: DeliveryOtpVerifyRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.DELIVERY_PARTNER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> DeliveryJobOut:
-    """Assigned partner verifies collection OTP -> ITEM_COLLECTED."""
-    return verify_collection_otp(
-        db,
-        partner_id=auth_ctx.user.id,
-        job_id=job_id,
-        otp=payload.otp,
-        settings=settings,
-    )
-
-
 @router.post("/jobs/{job_id}/in-transit", response_model=DeliveryJobOut)
 def post_in_transit(
     job_id: UUID,
@@ -210,42 +165,6 @@ def post_in_transit(
 ) -> DeliveryJobOut:
     """Transition ITEM_COLLECTED job to IN_TRANSIT."""
     return mark_in_transit(db, partner_id=auth_ctx.user.id, job_id=job_id)
-
-
-@router.post("/jobs/{job_id}/delivery/initiate", response_model=DeliveryOtpInitiateOut)
-def post_initiate_delivery_otp(
-    job_id: UUID,
-    auth_ctx: Annotated[
-        AuthContext, Depends(require_roles(UserRole.OWNER, UserRole.RENTER))
-    ],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> DeliveryOtpInitiateOut:
-    """Recipient initiates delivery completion OTP."""
-    return initiate_delivery_otp(
-        db,
-        actor_id=auth_ctx.user.id,
-        job_id=job_id,
-        settings=settings,
-    )
-
-
-@router.post("/jobs/{job_id}/delivery/verify", response_model=DeliveryJobOut)
-def post_verify_delivery_otp(
-    job_id: UUID,
-    payload: DeliveryOtpVerifyRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.DELIVERY_PARTNER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> DeliveryJobOut:
-    """Assigned partner verifies delivery OTP -> DELIVERED/RETURNED_TO_ORIGIN + Rental update."""
-    return verify_delivery_otp(
-        db,
-        partner_id=auth_ctx.user.id,
-        job_id=job_id,
-        otp=payload.otp,
-        settings=settings,
-    )
 
 
 @router.post("/jobs/{job_id}/fail", response_model=DeliveryJobOut)

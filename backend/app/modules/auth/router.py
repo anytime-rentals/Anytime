@@ -13,8 +13,14 @@ from app.modules.auth.service import (
     logout_session,
     refresh_session,
     register_user,
+    request_auth_otp,
+    verify_auth_otp,
 )
 from app.schemas import (
+    AuthOtpAckResponse,
+    AuthOtpRequest,
+    AuthOtpVerifyOut,
+    AuthOtpVerifyRequest,
     AuthResponse,
     LoginRequest,
     LogoutRequest,
@@ -54,6 +60,33 @@ def post_login(
 ) -> AuthResponse:
     """Authenticate with email and password."""
     return login_user(
+        db,
+        payload=payload,
+        settings=settings,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+
+
+@router.post("/otp/request", response_model=AuthOtpAckResponse)
+def post_auth_otp_request(
+    payload: AuthOtpRequest,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthOtpAckResponse:
+    """Issue a verification OTP strictly for user registration or login."""
+    return request_auth_otp(db, payload=payload, settings=settings)
+
+
+@router.post("/otp/verify", response_model=AuthOtpVerifyOut)
+def post_auth_otp_verify(
+    payload: AuthOtpVerifyRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthOtpVerifyOut:
+    """Verify registration or login OTP."""
+    return verify_auth_otp(
         db,
         payload=payload,
         settings=settings,

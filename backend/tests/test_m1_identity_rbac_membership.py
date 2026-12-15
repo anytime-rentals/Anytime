@@ -429,6 +429,7 @@ def test_alembic_upgrade_and_downgrade_migrations(
             "user_profiles",
             "user_roles",
             "delivery_partner_profiles",
+            "auth_otps",
             "auth_sessions",
             "password_reset_tokens",
             "membership_plans",
@@ -449,6 +450,7 @@ def test_alembic_upgrade_and_downgrade_migrations(
             "delivery_job_events",
             "delivery_complaints",
             "admin_audit_logs",
+            "handover_verifications",
         }.issubset(tables)
 
         with Session(engine) as session:
@@ -463,6 +465,72 @@ def test_alembic_upgrade_and_downgrade_migrations(
         assert "items" not in tables_after
         assert "rentals" not in tables_after
         assert "delivery_jobs" not in tables_after
+        assert "handover_verifications" not in tables_after
+        assert "auth_otps" not in tables_after
         engine_after.dispose()
     finally:
         get_settings.cache_clear()
+
+
+def test_registration_and_login_otp_remain_strictly_auth_scoped(
+    client: TestClient,
+    test_settings: Settings,
+) -> None:
+    test_settings.expose_dev_otp = True
+    try:
+        reg = _register_standard_user(client, email="auth_otp_user@example.com")
+        assert reg["user"]["is_verified"] is False
+
+        # Reject non-auth OTP purposes cleanly at schema validation.
+        bad_purpose = client.post(
+            "/api/v1/auth/otp/request",
+            json={"email": "auth_otp_user@example.com", "purpose": "SELF_PICKUP"},
+        )
+        assert bad_purpose.status_code == 422
+
+        req_reg = client.post(
+            "/api/v1/auth/otp/request",
+            json={
+                "email": "auth_otp_user@example.com",
+                "purpose": "REGISTRATION_VERIFICATION",
+            },
+        )
+        assert req_reg.status_code == 200
+        reg_otp = req_reg.json()["dev_otp"]
+        assert len(reg_otp) == 6
+
+        ver_reg = client.post(
+            "/api/v1/auth/otp/verify",
+            json={
+                "email": "auth_otp_user@example.com",
+                "purpose": "REGISTRATION_VERIFICATION",
+                "otp": reg_otp,
+            },
+        )
+        assert ver_reg.status_code == 200
+        assert ver_reg.json()["verified"] is True
+        assert ver_reg.json()["user"]["is_verified"] is True
+
+        req_login = client.post(
+            "/api/v1/auth/otp/request",
+            json={
+                "email": "auth_otp_user@example.com",
+                "purpose": "LOGIN_VERIFICATION",
+            },
+        )
+        assert req_login.status_code == 200
+        login_otp = req_login.json()["dev_otp"]
+
+        ver_login = client.post(
+            "/api/v1/auth/otp/verify",
+            json={
+                "email": "auth_otp_user@example.com",
+                "purpose": "LOGIN_VERIFICATION",
+                "otp": login_otp,
+            },
+        )
+        assert ver_login.status_code == 200
+        assert ver_login.json()["verified"] is True
+        assert ver_login.json()["tokens"]["access_token"]
+    finally:
+        test_settings.expose_dev_otp = False

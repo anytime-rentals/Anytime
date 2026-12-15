@@ -9,7 +9,6 @@ from app.core.enums import (
     NegotiationStatus,
     OfferStatus,
     RentalEventType,
-    RentalOtpPurpose,
     RentalStatus,
 )
 
@@ -227,25 +226,3 @@ class RentalCancelRequest(BaseModel):
     """Cancel a confirmed rental prior to active fulfillment."""
 
     reason: str | None = Field(default=None, max_length=255)
-
-
-class RentalOtpInitiateRequest(BaseModel):
-    """Initiate pickup or return OTP with active Rental Pass verification."""
-
-    rental_pass_token: str = Field(min_length=16, max_length=256)
-
-
-class RentalOtpInitiateResponse(BaseModel):
-    """OTP initiation status (dev_otp is only populated in controlled dev/test mode)."""
-
-    rental: RentalOut
-    purpose: RentalOtpPurpose
-    expires_at: datetime
-    dev_otp: str | None = None
-
-
-class RentalOtpVerifyRequest(BaseModel):
-    """Verify pickup or return OTP alongside the active Rental Pass."""
-
-    otp: str = Field(min_length=4, max_length=12, pattern=r"^\d+$")
-    rental_pass_token: str = Field(min_length=16, max_length=256)

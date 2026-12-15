@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     otp_max_attempts: int = 5
     otp_resend_cooldown_seconds: int = 30
     expose_dev_otp: bool = False
+    handover_code_expiry_seconds: int = 300
+    handover_code_length: int = 6
+    handover_max_attempts: int = 5
+    handover_resend_cooldown_seconds: int = 15
+    handover_verify_cooldown_seconds: int = 15
     negotiation_expiry_hours: int = 48
 
     @field_validator("cors_origins", mode="before")

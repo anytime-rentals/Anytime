@@ -12,6 +12,7 @@ from app.core.enums import (
     DeliveryLegStatus,
     DeliveryLegType,
     FulfillmentMode,
+    HandoverVerificationStatus,
     RentalStatus,
 )
 from app.core.exceptions import AnytimeError
@@ -19,6 +20,7 @@ from app.models import (
     DeliveryComplaint,
     DeliveryJob,
     DeliveryJobEvent,
+    HandoverVerification,
     Item,
     Rental,
     User,
@@ -675,6 +677,20 @@ def accept_delivery_job(
     )
 
 
+def _cancel_pending_job_handovers(db: Session, *, job_id: UUID, now: datetime) -> None:
+    pending = list(
+        db.scalars(
+            select(HandoverVerification).where(
+                HandoverVerification.delivery_job_id == job_id,
+                HandoverVerification.status == HandoverVerificationStatus.PENDING.value,
+            )
+        ).all()
+    )
+    for rec in pending:
+        rec.status = HandoverVerificationStatus.CANCELLED.value
+        rec.invalidated_at = now
+
+
 def reject_delivery_job(
     db: Session,
     *,
@@ -707,6 +723,8 @@ def reject_delivery_job(
         )
 
     prev_status = job.status
+    now = datetime.now(UTC)
+    _cancel_pending_job_handovers(db, job_id=job.id, now=now)
     job.status = DeliveryLegStatus.PENDING_ASSIGNMENT.value
     job.assigned_partner_id = None
     job.offered_to_partner_id = None
@@ -848,6 +866,7 @@ def fail_delivery_job(
 
     now = datetime.now(UTC)
     prev = job.status
+    _cancel_pending_job_handovers(db, job_id=job.id, now=now)
     job.status = DeliveryLegStatus.FAILED.value
     job.failed_at = now
     job.failure_reason = reason
@@ -988,6 +1007,7 @@ def admin_release_job_to_pool(
         )
 
     prev = job.status
+    _cancel_pending_job_handovers(db, job_id=job.id, now=datetime.now(UTC))
     job.status = DeliveryLegStatus.PENDING_ASSIGNMENT.value
     job.assigned_partner_id = None
     job.offered_to_partner_id = None

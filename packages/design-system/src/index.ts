@@ -5,6 +5,10 @@ export { AppShell, type AppShellProps } from "./components/AppShell";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
 export { Card, type CardProps } from "./components/Card";
+export {
+  HandoverVerificationCard,
+  type HandoverVerificationCardProps,
+} from "./components/HandoverVerificationCard";
 export { Input, type InputProps } from "./components/Input";
 export {
   AuthProvider,

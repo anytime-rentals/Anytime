@@ -28,42 +28,42 @@ def derive_rental_pass_token(
     return f"RPASS.{rental_code}.{mac[:32]}"
 
 
-def generate_numeric_otp(length: int = 6) -> str:
-    """Generate a cryptographically random numeric OTP of configured length."""
+def generate_six_digit_code(length: int = 6) -> str:
+    """Generate a cryptographically secure random numeric verification code."""
     return "".join(str(secrets.randbelow(10)) for _ in range(length))
 
 
-def hash_otp(
+def hash_verification_code(
     *,
-    rental_id: UUID,
+    scope_id: UUID,
     purpose: str,
     salt: str,
-    otp: str,
+    code: str,
     secret_key: str,
 ) -> str:
-    """Compute keyed HMAC-SHA256 hash of an OTP before storage."""
+    """Compute keyed HMAC-SHA256 hash of a verification code before storage."""
     return hmac.new(
         secret_key.encode(),
-        f"{rental_id}:{purpose}:{salt}:{otp}".encode(),
+        f"{scope_id}:{purpose}:{salt}:{code}".encode(),
         hashlib.sha256,
     ).hexdigest()
 
 
-def verify_otp_hash(
+def verify_code_hash(
     *,
-    rental_id: UUID,
+    scope_id: UUID,
     purpose: str,
     salt: str,
-    candidate_otp: str,
+    candidate_code: str,
     expected_hash: str,
     secret_key: str,
 ) -> bool:
-    """Verify candidate OTP in constant time."""
-    candidate_hash = hash_otp(
-        rental_id=rental_id,
+    """Verify candidate verification code in constant time."""
+    candidate_hash = hash_verification_code(
+        scope_id=scope_id,
         purpose=purpose,
         salt=salt,
-        otp=candidate_otp,
+        code=candidate_code,
         secret_key=secret_key,
     )
     return hmac.compare_digest(candidate_hash, expected_hash)

@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -5,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.core.deps import AuthContext, ensure_utc
-from app.core.enums import DeliveryApprovalStatus, UserRole
+from app.core.enums import AuthOtpPurpose, DeliveryApprovalStatus, UserRole
 from app.core.exceptions import AnytimeError
 from app.core.security import (
     create_access_token,
@@ -15,6 +16,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models import (
+    AuthOtp,
     AuthSession,
     DeliveryPartnerProfile,
     PasswordResetToken,
@@ -23,8 +25,17 @@ from app.models import (
     UserRoleAssignment,
 )
 from app.modules.memberships.service import assign_default_memberships
+from app.modules.rentals.security_utils import (
+    generate_six_digit_code,
+    hash_verification_code,
+    verify_code_hash,
+)
 from app.modules.users.service import serialize_user_summary
 from app.schemas import (
+    AuthOtpAckResponse,
+    AuthOtpRequest,
+    AuthOtpVerifyOut,
+    AuthOtpVerifyRequest,
     AuthResponse,
     LoginRequest,
     PasswordResetConfirmRequest,
@@ -405,3 +416,185 @@ def confirm_password_reset(
         sess.revoked_at = now
 
     db.commit()
+
+
+def request_auth_otp(
+    db: Session,
+    *,
+    payload: AuthOtpRequest,
+    settings: Settings,
+) -> AuthOtpAckResponse:
+    """Issue a hashed OTP strictly for registration or login verification."""
+    normalized_email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email, User.is_active.is_(True)))
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(seconds=settings.otp_expiry_seconds)
+
+    if user is None:
+        return AuthOtpAckResponse(
+            message="If the account is eligible, a verification OTP has been prepared.",
+            purpose=payload.purpose,
+            expires_at=expires_at,
+            dev_otp=None,
+        )
+
+    latest = db.scalar(
+        select(AuthOtp)
+        .where(
+            AuthOtp.user_id == user.id,
+            AuthOtp.purpose == payload.purpose.value,
+            AuthOtp.verified_at.is_(None),
+            AuthOtp.invalidated_at.is_(None),
+        )
+        .order_by(AuthOtp.created_at.desc())
+    )
+    if latest is not None:
+        cooldown_until = ensure_utc(latest.created_at) + timedelta(
+            seconds=settings.otp_resend_cooldown_seconds
+        )
+        if cooldown_until > now and latest.attempt_count == 0:
+            raise AnytimeError(
+                code="AUTH_OTP_COOLDOWN",
+                message="Please wait before requesting another verification OTP.",
+                status_code=429,
+            )
+        latest.invalidated_at = now
+
+    raw_otp = generate_six_digit_code(settings.otp_length)
+    salt = secrets.token_hex(16)
+    db.add(
+        AuthOtp(
+            user_id=user.id,
+            purpose=payload.purpose.value,
+            otp_hash=hash_verification_code(
+                scope_id=user.id,
+                purpose=f"AUTH:{payload.purpose.value}",
+                salt=salt,
+                code=raw_otp,
+                secret_key=settings.jwt_secret_key,
+            ),
+            otp_salt=salt,
+            expires_at=expires_at,
+            max_attempts=settings.otp_max_attempts,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+
+    dev_otp = (
+        raw_otp
+        if settings.app_env in ("development", "test") and settings.expose_dev_otp
+        else None
+    )
+    return AuthOtpAckResponse(
+        message="Verification OTP generated for account authentication.",
+        purpose=payload.purpose,
+        expires_at=expires_at,
+        dev_otp=dev_otp,
+    )
+
+
+def verify_auth_otp(
+    db: Session,
+    *,
+    payload: AuthOtpVerifyRequest,
+    settings: Settings,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> AuthOtpVerifyOut:
+    """Verify registration or login OTP independently of rental/delivery handovers."""
+    normalized_email = payload.email.strip().lower()
+    user = db.scalar(
+        select(User)
+        .options(
+            selectinload(User.profile),
+            selectinload(User.role_assignments),
+            selectinload(User.delivery_partner_profile),
+        )
+        .where(User.email == normalized_email, User.is_active.is_(True))
+    )
+    if user is None:
+        raise AnytimeError(
+            code="INVALID_AUTH_OTP",
+            message="Invalid or expired verification OTP.",
+            status_code=400,
+        )
+
+    otp_row = db.scalar(
+        select(AuthOtp)
+        .where(
+            AuthOtp.user_id == user.id,
+            AuthOtp.purpose == payload.purpose.value,
+            AuthOtp.invalidated_at.is_(None),
+        )
+        .order_by(AuthOtp.created_at.desc())
+        .with_for_update()
+    )
+    now = datetime.now(UTC)
+    if otp_row is None or otp_row.verified_at is not None:
+        raise AnytimeError(
+            code="INVALID_AUTH_OTP",
+            message="No active verification OTP found for this account.",
+            status_code=400,
+        )
+    if ensure_utc(otp_row.expires_at) <= now:
+        otp_row.invalidated_at = now
+        db.commit()
+        raise AnytimeError(
+            code="AUTH_OTP_EXPIRED",
+            message="Verification OTP has expired.",
+            status_code=400,
+        )
+    if otp_row.attempt_count >= otp_row.max_attempts:
+        raise AnytimeError(
+            code="AUTH_OTP_ATTEMPTS_EXCEEDED",
+            message="Maximum OTP attempts exceeded.",
+            status_code=429,
+        )
+
+    is_valid = verify_code_hash(
+        scope_id=user.id,
+        purpose=f"AUTH:{payload.purpose.value}",
+        salt=otp_row.otp_salt,
+        candidate_code=payload.otp,
+        expected_hash=otp_row.otp_hash,
+        secret_key=settings.jwt_secret_key,
+    )
+    if not is_valid:
+        otp_row.attempt_count += 1
+        otp_row.last_attempt_at = now
+        if otp_row.attempt_count >= otp_row.max_attempts:
+            otp_row.invalidated_at = now
+        db.commit()
+        raise AnytimeError(
+            code="INVALID_AUTH_OTP",
+            message="Incorrect verification OTP.",
+            status_code=400,
+            details={"attempts_remaining": max(0, otp_row.max_attempts - otp_row.attempt_count)},
+        )
+
+    otp_row.verified_at = now
+    otp_row.invalidated_at = now
+    tokens: TokenPair | None = None
+    if payload.purpose == AuthOtpPurpose.REGISTRATION_VERIFICATION:
+        user.is_verified = True
+    elif payload.purpose == AuthOtpPurpose.LOGIN_VERIFICATION:
+        roles = [UserRole(r.role) for r in user.role_assignments if r.is_active]
+        tokens = _issue_session_tokens(
+            db,
+            user=user,
+            roles=roles,
+            settings=settings,
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
+
+    db.commit()
+    db.refresh(user)
+    return AuthOtpVerifyOut(
+        verified=True,
+        purpose=payload.purpose,
+        user=serialize_user_summary(user),
+        tokens=tokens,
+    )

@@ -32,6 +32,7 @@
 - `POST /api/v1/auth/login` — Verify password hash, create `auth_sessions` record, issue JWT access + opaque refresh tokens.
 - `POST /api/v1/auth/refresh` — Rotate refresh token and issue a fresh access token.
 - `POST /api/v1/auth/logout` — Revoke current session (or `all_sessions=true`).
+- `POST /api/v1/auth/otp/request` & `POST /api/v1/auth/otp/verify` — Issue and verify hashed 6-digit OTPs strictly for `REGISTRATION_VERIFICATION` and `LOGIN_VERIFICATION`.
 - `POST /api/v1/auth/password-reset/request` — Create single-use password reset token record.
 - `POST /api/v1/auth/password-reset/confirm` — Validate reset token, update password hash, and revoke active sessions.
 - `GET /api/v1/users/me` — Current account profile, granted roles, `active_role`, and delivery partner profile (if applicable).
@@ -67,11 +68,11 @@
 - `GET /api/v1/rentals?role=all|owner|renter&status=...` — List participant rentals.
 - `GET /api/v1/rentals/{rental_id}` & `GET /api/v1/rentals/{rental_id}/events` — Confirmed rental snapshot, pass status summary, and lifecycle audit events.
 - `GET /api/v1/rentals/{rental_id}/pass`, `POST /pass/verify`, `POST /pass/revoke`, `POST /pass/rotate` — Participant-only Rental Pass access, constant-time verification, revocation, and rotation.
-- `POST /api/v1/rentals/{rental_id}/cancel` — Cancel unfulfilled rental (`CONFIRMED` / `PICKUP_PENDING`), release `CONFIRMED_RENTAL` availability block, and revoke pass/OTPs.
-- `POST /api/v1/rentals/{rental_id}/pickup/initiate` — Owner initiates `SELF` pickup (validates active Rental Pass, issues hashed 6-digit OTP, `CONFIRMED -> PICKUP_PENDING`).
-- `POST /api/v1/rentals/{rental_id}/pickup/verify` — Renter verifies pickup OTP + Rental Pass (`PICKUP_PENDING -> ACTIVE`).
-- `POST /api/v1/rentals/{rental_id}/return/initiate` — Renter initiates `SELF` return (validates Rental Pass, issues hashed return OTP, `ACTIVE -> RETURN_PENDING`).
-- `POST /api/v1/rentals/{rental_id}/return/verify` — Owner verifies return OTP + Rental Pass (`RETURN_PENDING -> RETURNED`).
+- `POST /api/v1/rentals/{rental_id}/cancel` — Cancel unfulfilled rental (`CONFIRMED` / `PICKUP_PENDING`), release `CONFIRMED_RENTAL` availability block, and revoke Rental Pass / pending handovers.
+- **Unified In-App Handover Verification Endpoints (replaces M3/M4 handover OTP endpoints):**
+  - `POST /api/v1/handovers/generate` — Designated receiving party (`RECEIVER`) generates a fresh 6-digit In-App Handover Code (`SELF_PICKUP`, `SELF_RETURN`, `DELIVERY_PICKUP_COLLECTION`, `DELIVERY_PICKUP_DROPOFF`, `DELIVERY_RETURN_COLLECTION`, `DELIVERY_RETURN_DROPOFF`); returns code exclusively in receiver's response.
+  - `POST /api/v1/handovers/verify` — Designated handing-over party (`GIVER`) verifies the 6-digit code (`5-min` expiry, `5` attempts max, single-use) and advances `Rental` / `DeliveryJob` state atomically.
+  - `GET /api/v1/handovers/rentals/{rental_id}` & `GET /api/v1/handovers/jobs/{job_id}` — Non-secret handover verification metadata for authorized parties (never exposes plaintext codes).
 
 ### M4 — Optional Delivery Partner Operations (Implemented)
 - `GET /api/v1/delivery/quote` — Pre-confirmation pickup/return fee quote (`FIXED` / `DISTANCE` DB pricing + Haversine fallback).
@@ -81,9 +82,7 @@
 - `GET /api/v1/delivery/jobs/{job_id}` — Privacy-filtered delivery job details (Participant / Assigned Partner / Admin).
 - `POST /api/v1/delivery/jobs/{job_id}/accept` — Atomic `SELECT ... FOR UPDATE` job claim by eligible partner.
 - `POST /api/v1/delivery/jobs/{job_id}/reject` — Offered or pre-collection partner releases job back to `PENDING_ASSIGNMENT`.
-- `POST /api/v1/delivery/jobs/{job_id}/en-route-pickup` & `POST /api/v1/delivery/jobs/{job_id}/in-transit` — Partner route state updates.
-- `POST /api/v1/delivery/jobs/{job_id}/collection/initiate` & `POST /api/v1/delivery/jobs/{job_id}/collection/verify` — Sender issues & assigned partner verifies `COLLECTION` OTP (`-> ITEM_COLLECTED`).
-- `POST /api/v1/delivery/jobs/{job_id}/delivery/initiate` & `POST /api/v1/delivery/jobs/{job_id}/delivery/verify` — Recipient issues & assigned partner verifies `DELIVERY` OTP (`-> DELIVERED / RETURNED_TO_ORIGIN` and Rental `-> ACTIVE / RETURNED`).
+- `POST /api/v1/delivery/jobs/{job_id}/en-route-pickup` & `POST /api/v1/delivery/jobs/{job_id}/in-transit` — Partner route state updates (collection & delivery verification executed via `/api/v1/handovers/*`).
 - `POST /api/v1/delivery/jobs/{job_id}/fail` — Assigned partner reports failed delivery without mutating Rental fulfillment status.
 - `POST /api/v1/delivery/jobs/{job_id}/complaints` — Owner or Renter reports a delivery complaint.
 - Admin Delivery Endpoints (`ADMIN` role required, audited in `admin_audit_logs`):

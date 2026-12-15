@@ -22,14 +22,10 @@ from app.modules.rentals.rental_service import (
     cancel_rental,
     get_participant_rental_pass,
     get_rental_detail,
-    initiate_self_pickup,
-    initiate_self_return,
     list_rentals_for_user,
     revoke_rental_pass,
     rotate_rental_pass,
     verify_participant_rental_pass,
-    verify_self_pickup,
-    verify_self_return,
 )
 from app.schemas import (
     ConfirmNegotiationResponse,
@@ -40,9 +36,6 @@ from app.schemas import (
     NegotiationRejectRequest,
     RentalCancelRequest,
     RentalEventOut,
-    RentalOtpInitiateRequest,
-    RentalOtpInitiateResponse,
-    RentalOtpVerifyRequest,
     RentalOut,
     RentalPassRevokeRequest,
     RentalPassTokenOut,
@@ -300,84 +293,4 @@ def post_cancel_rental(
         user_id=auth_ctx.user.id,
         rental_id=rental_id,
         reason=payload.reason if payload else None,
-    )
-
-
-@rentals_router.post(
-    "/{rental_id}/pickup/initiate",
-    response_model=RentalOtpInitiateResponse,
-)
-def post_initiate_pickup(
-    rental_id: UUID,
-    payload: RentalOtpInitiateRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.OWNER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> RentalOtpInitiateResponse:
-    """Owner initiates SELF pickup handover and generates pickup OTP."""
-    return initiate_self_pickup(
-        db,
-        owner_id=auth_ctx.user.id,
-        rental_id=rental_id,
-        pass_token=payload.rental_pass_token,
-        settings=settings,
-    )
-
-
-@rentals_router.post("/{rental_id}/pickup/verify", response_model=RentalOut)
-def post_verify_pickup(
-    rental_id: UUID,
-    payload: RentalOtpVerifyRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.RENTER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> RentalOut:
-    """Renter completes SELF pickup OTP verification -> ACTIVE."""
-    return verify_self_pickup(
-        db,
-        renter_id=auth_ctx.user.id,
-        rental_id=rental_id,
-        otp=payload.otp,
-        pass_token=payload.rental_pass_token,
-        settings=settings,
-    )
-
-
-@rentals_router.post(
-    "/{rental_id}/return/initiate",
-    response_model=RentalOtpInitiateResponse,
-)
-def post_initiate_return(
-    rental_id: UUID,
-    payload: RentalOtpInitiateRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.RENTER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> RentalOtpInitiateResponse:
-    """Renter initiates SELF return and generates return OTP."""
-    return initiate_self_return(
-        db,
-        renter_id=auth_ctx.user.id,
-        rental_id=rental_id,
-        pass_token=payload.rental_pass_token,
-        settings=settings,
-    )
-
-
-@rentals_router.post("/{rental_id}/return/verify", response_model=RentalOut)
-def post_verify_return(
-    rental_id: UUID,
-    payload: RentalOtpVerifyRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.OWNER))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> RentalOut:
-    """Owner verifies SELF return OTP -> RETURNED."""
-    return verify_self_return(
-        db,
-        owner_id=auth_ctx.user.id,
-        rental_id=rental_id,
-        otp=payload.otp,
-        pass_token=payload.rental_pass_token,
-        settings=settings,
     )

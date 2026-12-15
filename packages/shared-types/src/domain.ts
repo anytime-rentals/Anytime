@@ -42,7 +42,25 @@ export type OfferStatus =
   | "REJECTED"
   | "EXPIRED";
 
-export type RentalOtpPurpose = "PICKUP" | "RETURN";
+export type AuthOtpPurpose =
+  | "REGISTRATION_VERIFICATION"
+  | "LOGIN_VERIFICATION";
+
+export type HandoverType =
+  | "SELF_PICKUP"
+  | "SELF_RETURN"
+  | "DELIVERY_PICKUP_COLLECTION"
+  | "DELIVERY_PICKUP_DROPOFF"
+  | "DELIVERY_RETURN_COLLECTION"
+  | "DELIVERY_RETURN_DROPOFF";
+
+export type HandoverVerificationStatus =
+  | "PENDING"
+  | "VERIFIED"
+  | "EXPIRED"
+  | "LOCKED"
+  | "SUPERSEDED"
+  | "CANCELLED";
 
 export type RentalEventType =
   | "RENTAL_CONFIRMED"
@@ -54,6 +72,8 @@ export type RentalEventType =
   | "PICKUP_VERIFIED"
   | "RETURN_INITIATED"
   | "RETURN_VERIFIED"
+  | "HANDOVER_CODE_GENERATED"
+  | "HANDOVER_VERIFICATION_FAILED"
   | "RENTAL_CANCELLED";
 
 export type DeliveryLegType = "PICKUP" | "RETURN";
@@ -71,8 +91,6 @@ export type DeliveryLegStatus =
   | "FAILED";
 
 export type DeliveryPricingMode = "FIXED" | "DISTANCE";
-
-export type DeliveryOtpPurpose = "COLLECTION" | "DELIVERY";
 
 export type DeliveryComplaintStatus =
   | "OPEN"
@@ -524,11 +542,50 @@ export interface ConfirmNegotiationResponse {
   rental_pass_token: string;
 }
 
-export interface RentalOtpInitiateResponse {
-  rental: RentalAgreement;
-  purpose: RentalOtpPurpose;
+export interface AuthOtpAckResponse {
+  message: string;
+  purpose: AuthOtpPurpose;
   expires_at: string;
   dev_otp?: string | null;
+}
+
+export interface AuthOtpVerifyResponse {
+  verified: boolean;
+  purpose: AuthOtpPurpose;
+  user: UserSummary;
+  tokens?: TokenPair | null;
+}
+
+export interface HandoverVerificationSummary {
+  id: string;
+  rental_id: string;
+  rental_code: string;
+  delivery_job_id?: string | null;
+  job_code?: string | null;
+  handover_type: HandoverType;
+  giver_user_id: string;
+  receiver_user_id: string;
+  status: HandoverVerificationStatus;
+  expires_at: string;
+  attempt_count: number;
+  max_attempts: number;
+  verified_at?: string | null;
+  created_at: string;
+  viewer_role: "GIVER" | "RECEIVER" | "PARTICIPANT" | "ADMIN";
+}
+
+export interface HandoverCodeGenerateResponse {
+  verification: HandoverVerificationSummary;
+  handover_code: string;
+  expires_in_seconds: number;
+  rental?: RentalAgreement | null;
+  delivery_job?: DeliveryJob | null;
+}
+
+export interface HandoverVerifyResponse {
+  verification: HandoverVerificationSummary;
+  rental?: RentalAgreement | null;
+  delivery_job?: DeliveryJob | null;
 }
 
 export interface DeliveryPricingConfig {
@@ -616,13 +673,6 @@ export interface DeliveryPartnerSummary {
   cancelled_or_failed_jobs_count: number;
   recorded_completed_fees_paise: number;
   currency: string;
-}
-
-export interface DeliveryOtpInitiateResponse {
-  job_id: string;
-  purpose: DeliveryOtpPurpose;
-  expires_at: string;
-  dev_otp?: string | null;
 }
 
 export interface DeliveryComplaint {

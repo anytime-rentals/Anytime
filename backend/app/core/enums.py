@@ -75,11 +75,33 @@ class OfferStatus(StrEnum):
     EXPIRED = "EXPIRED"
 
 
-class RentalOtpPurpose(StrEnum):
-    """Separate OTP workflows for pickup handover and item return."""
+class AuthOtpPurpose(StrEnum):
+    """Strict OTP scope: authentication verification only (never physical handovers)."""
 
-    PICKUP = "PICKUP"
-    RETURN = "RETURN"
+    REGISTRATION_VERIFICATION = "REGISTRATION_VERIFICATION"
+    LOGIN_VERIFICATION = "LOGIN_VERIFICATION"
+
+
+class HandoverType(StrEnum):
+    """Canonical physical handover verification scenarios across SELF and DELIVERY legs."""
+
+    SELF_PICKUP = "SELF_PICKUP"
+    SELF_RETURN = "SELF_RETURN"
+    DELIVERY_PICKUP_COLLECTION = "DELIVERY_PICKUP_COLLECTION"
+    DELIVERY_PICKUP_DROPOFF = "DELIVERY_PICKUP_DROPOFF"
+    DELIVERY_RETURN_COLLECTION = "DELIVERY_RETURN_COLLECTION"
+    DELIVERY_RETURN_DROPOFF = "DELIVERY_RETURN_DROPOFF"
+
+
+class HandoverVerificationStatus(StrEnum):
+    """Lifecycle states of an In-App Handover Code record."""
+
+    PENDING = "PENDING"
+    VERIFIED = "VERIFIED"
+    EXPIRED = "EXPIRED"
+    LOCKED = "LOCKED"
+    SUPERSEDED = "SUPERSEDED"
+    CANCELLED = "CANCELLED"
 
 
 class RentalEventType(StrEnum):
@@ -94,6 +116,8 @@ class RentalEventType(StrEnum):
     PICKUP_VERIFIED = "PICKUP_VERIFIED"
     RETURN_INITIATED = "RETURN_INITIATED"
     RETURN_VERIFIED = "RETURN_VERIFIED"
+    HANDOVER_CODE_GENERATED = "HANDOVER_CODE_GENERATED"
+    HANDOVER_VERIFICATION_FAILED = "HANDOVER_VERIFICATION_FAILED"
     RENTAL_CANCELLED = "RENTAL_CANCELLED"
 
 
@@ -126,13 +150,6 @@ class DeliveryPricingMode(StrEnum):
     DISTANCE = "DISTANCE"
 
 
-class DeliveryOtpPurpose(StrEnum):
-    """Separate delivery verification OTPs for collection and drop-off."""
-
-    COLLECTION = "COLLECTION"
-    DELIVERY = "DELIVERY"
-
-
 class DeliveryEventType(StrEnum):
     """Auditable delivery job lifecycle events."""
 
@@ -143,10 +160,10 @@ class DeliveryEventType(StrEnum):
     JOB_OFFER_EXPIRED = "JOB_OFFER_EXPIRED"
     JOB_REASSIGNED = "JOB_REASSIGNED"
     PARTNER_EN_ROUTE_PICKUP = "PARTNER_EN_ROUTE_PICKUP"
-    COLLECTION_OTP_ISSUED = "COLLECTION_OTP_ISSUED"
+    HANDOVER_CODE_GENERATED = "HANDOVER_CODE_GENERATED"
+    HANDOVER_VERIFICATION_FAILED = "HANDOVER_VERIFICATION_FAILED"
     COLLECTION_VERIFIED = "COLLECTION_VERIFIED"
     IN_TRANSIT_STARTED = "IN_TRANSIT_STARTED"
-    DELIVERY_OTP_ISSUED = "DELIVERY_OTP_ISSUED"
     DELIVERY_VERIFIED = "DELIVERY_VERIFIED"
     JOB_FAILED = "JOB_FAILED"
     JOB_CANCELLED = "JOB_CANCELLED"

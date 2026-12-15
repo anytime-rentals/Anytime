@@ -9,16 +9,17 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core.enums import (
     FulfillmentMode,
+    HandoverType,
+    HandoverVerificationStatus,
     NegotiationStatus,
     OfferStatus,
-    RentalOtpPurpose,
     RentalStatus,
 )
 from app.models import (
+    HandoverVerification,
     ItemAvailabilityBlock,
     NegotiationOffer,
     RentalNegotiation,
-    RentalOtp,
     RentalPass,
 )
 
@@ -432,77 +433,165 @@ def test_rental_pass_security_and_self_otp_lifecycle(
     assert good_pass.status_code == 200
     assert good_pass.json()["valid"] is True
 
-    # Cannot initiate return before pickup.
+    # Cannot generate SELF return code before SELF pickup is complete.
     premature_return = client.post(
-        f"/api/v1/rentals/{rental_id}/return/initiate",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"rental_pass_token": pass_token},
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_RETURN.value,
+            "rental_pass_token": pass_token,
+        },
     )
     assert premature_return.status_code == 409
 
-    # Renter cannot initiate pickup (owner-only).
-    renter_init_pickup = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/initiate",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"rental_pass_token": pass_token},
+    # Owner (verifier) and unrelated outsider CANNOT generate SELF pickup handover code.
+    outsider = _register_user(client, "outsider_hand@example.com", "Outsider")
+    outsider_token = outsider["tokens"]["access_token"]
+    assert (
+        client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "rental_pass_token": pass_token,
+            },
+        ).status_code
+        == 403
     )
-    assert renter_init_pickup.status_code == 403
+    assert (
+        client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {outsider_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+            },
+        ).status_code
+        == 403
+    )
 
-    # Owner initiates pickup (default expose_dev_otp=False never leaks OTP).
+    # Designated receiver (Renter) generates fresh 6-digit In-App Handover Code.
     assert test_settings.expose_dev_otp is False
-    init_pickup = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/initiate",
-        headers={"Authorization": f"Bearer {owner_token}"},
-        json={"rental_pass_token": pass_token},
+    gen_pickup = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
     )
-    assert init_pickup.status_code == 200
-    assert init_pickup.json()["dev_otp"] is None
-    assert init_pickup.json()["rental"]["status"] == RentalStatus.PICKUP_PENDING.value
+    assert gen_pickup.status_code == 200
+    gen_pickup_body = gen_pickup.json()
+    pickup_code = gen_pickup_body["handover_code"]
+    assert len(pickup_code) == 6
+    assert pickup_code.isdigit()
+    assert gen_pickup_body["verification"]["viewer_role"] == "RECEIVER"
+    assert gen_pickup_body["rental"]["status"] == RentalStatus.PICKUP_PENDING.value
 
-    # Set a deterministic known OTP hash on the issued PICKUP OTP for testing verification.
-    from app.modules.rentals.security_utils import hash_otp
-
-    pickup_otp_row = db_session.scalar(
-        select(RentalOtp).where(
-            RentalOtp.rental_id == UUID(rental_id),
-            RentalOtp.purpose == RentalOtpPurpose.PICKUP.value,
+    # Verifier (Owner) never sees plaintext handover_code in GET endpoints or DB.
+    owner_meta = client.get(
+        f"/api/v1/handovers/rentals/{rental_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert owner_meta.status_code == 200
+    assert owner_meta.json()[0]["viewer_role"] == "GIVER"
+    assert "handover_code" not in owner_meta.json()[0]
+    stored_row = db_session.scalar(
+        select(HandoverVerification).where(
+            HandoverVerification.rental_id == UUID(rental_id),
+            HandoverVerification.handover_type == HandoverType.SELF_PICKUP.value,
         )
     )
-    assert pickup_otp_row is not None
-    pickup_otp_row.otp_hash = hash_otp(
-        rental_id=UUID(rental_id),
-        purpose=RentalOtpPurpose.PICKUP.value,
-        salt=pickup_otp_row.otp_salt,
-        otp="123456",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
+    assert stored_row is not None
+    assert stored_row.code_hash != pickup_code
 
-    # Owner cannot verify pickup OTP (renter-only).
-    owner_verify = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/verify",
+    # Receiver (Renter) and outsider CANNOT verify pickup code.
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {renter_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "handover_code": pickup_code,
+                "rental_pass_token": pass_token,
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {outsider_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "handover_code": pickup_code,
+            },
+        ).status_code
+        == 403
+    )
+
+    # Incorrect code fails cleanly and logs HANDOVER_VERIFICATION_FAILED without plaintext code.
+    bad_attempt_code = "000000" if pickup_code != "000000" else "999999"
+    wrong_code = client.post(
+        "/api/v1/handovers/verify",
         headers={"Authorization": f"Bearer {owner_token}"},
-        json={"otp": "123456", "rental_pass_token": pass_token},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": bad_attempt_code,
+            "rental_pass_token": pass_token,
+        },
     )
-    assert owner_verify.status_code == 403
+    assert wrong_code.status_code == 400
+    assert wrong_code.json()["code"] == "INVALID_HANDOVER_CODE"
 
-    # Incorrect OTP fails cleanly.
-    wrong_otp = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/verify",
+    # Regenerating a fresh code (allowed once an attempt failed) supersedes old code!
+    regen_pickup = client.post(
+        "/api/v1/handovers/generate",
         headers={"Authorization": f"Bearer {renter_token}"},
-        json={"otp": "999999", "rental_pass_token": pass_token},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
     )
-    assert wrong_otp.status_code == 400
-    assert wrong_otp.json()["code"] == "INVALID_OTP"
+    assert regen_pickup.status_code == 200
+    fresh_pickup_code = regen_pickup.json()["handover_code"]
+    if fresh_pickup_code != pickup_code:
+        stale_res = client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "handover_code": pickup_code,
+                "rental_pass_token": pass_token,
+            },
+        )
+        assert stale_res.status_code == 400
 
-    # Correct pickup OTP activates rental.
+    # Owner enters fresh code in their app -> Rental transitions to ACTIVE!
     verify_pickup = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/verify",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"otp": "123456", "rental_pass_token": pass_token},
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": fresh_pickup_code,
+            "rental_pass_token": pass_token,
+        },
     )
     assert verify_pickup.status_code == 200
-    assert verify_pickup.json()["status"] == RentalStatus.ACTIVE.value
+    assert verify_pickup.json()["rental"]["status"] == RentalStatus.ACTIVE.value
+    assert (
+        verify_pickup.json()["verification"]["status"]
+        == HandoverVerificationStatus.VERIFIED.value
+    )
 
     # Cannot cancel once ACTIVE.
     assert (
@@ -513,7 +602,7 @@ def test_rental_pass_security_and_self_otp_lifecycle(
         == 409
     )
 
-    # Rotate pass -> old pass becomes invalid, new pass works for return.
+    # Rotate pass -> old pass becomes invalid, new pass works for SELF return.
     rotated = client.post(
         f"/api/v1/rentals/{rental_id}/pass/rotate",
         headers={"Authorization": f"Bearer {owner_token}"},
@@ -523,49 +612,61 @@ def test_rental_pass_security_and_self_otp_lifecycle(
     assert new_pass_token != pass_token
 
     old_pass_attempt = client.post(
-        f"/api/v1/rentals/{rental_id}/return/initiate",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"rental_pass_token": pass_token},
-    )
-    assert old_pass_attempt.status_code == 401
-
-    # Renter initiates return with new Rental Pass.
-    init_return = client.post(
-        f"/api/v1/rentals/{rental_id}/return/initiate",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"rental_pass_token": new_pass_token},
-    )
-    assert init_return.status_code == 200
-    assert init_return.json()["rental"]["status"] == RentalStatus.RETURN_PENDING.value
-
-    return_otp_row = db_session.scalar(
-        select(RentalOtp).where(
-            RentalOtp.rental_id == UUID(rental_id),
-            RentalOtp.purpose == RentalOtpPurpose.RETURN.value,
-        )
-    )
-    assert return_otp_row is not None
-    return_otp_row.otp_hash = hash_otp(
-        rental_id=UUID(rental_id),
-        purpose=RentalOtpPurpose.RETURN.value,
-        salt=return_otp_row.otp_salt,
-        otp="654321",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
-
-    # Owner verifies return OTP -> RETURNED.
-    verify_return = client.post(
-        f"/api/v1/rentals/{rental_id}/return/verify",
+        "/api/v1/handovers/generate",
         headers={"Authorization": f"Bearer {owner_token}"},
-        json={"otp": "654321", "rental_pass_token": new_pass_token},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_RETURN.value,
+            "rental_pass_token": pass_token,
+        },
+    )
+    assert old_pass_attempt.status_code == 403
+
+    # Renter cannot generate SELF return code (Owner is designated code recipient).
+    assert (
+        client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {renter_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_RETURN.value,
+                "rental_pass_token": new_pass_token,
+            },
+        ).status_code
+        == 403
+    )
+
+    # Owner generates SELF return code; Renter enters it -> RETURNED!
+    gen_return = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_RETURN.value,
+            "rental_pass_token": new_pass_token,
+        },
+    )
+    assert gen_return.status_code == 200
+    return_code = gen_return.json()["handover_code"]
+    assert gen_return.json()["rental"]["status"] == RentalStatus.RETURN_PENDING.value
+
+    verify_return = client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_RETURN.value,
+            "handover_code": return_code,
+            "rental_pass_token": new_pass_token,
+        },
     )
     assert verify_return.status_code == 200
-    assert verify_return.json()["status"] == RentalStatus.RETURNED.value
-    assert len(verify_return.json()["events"]) >= 6
+    final_rental = verify_return.json()["rental"]
+    assert final_rental["status"] == RentalStatus.RETURNED.value
+    assert len(final_rental["events"]) >= 6
 
 
-def test_otp_expiry_attempt_limit_and_pass_expiry_revocation(
+def test_handover_code_expiry_attempt_limit_reuse_and_pass_expiry(
     client: TestClient,
     db_session: Session,
     test_settings: Settings,
@@ -589,39 +690,110 @@ def test_otp_expiry_attempt_limit_and_pass_expiry_revocation(
     rental_id = conf["rental"]["id"]
     pass_token = conf["rental_pass_token"]
 
-    client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/initiate",
-        headers={"Authorization": f"Bearer {owner_token}"},
-        json={"rental_pass_token": pass_token},
+    gen_res = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
     )
+    assert gen_res.status_code == 200
 
-    otp_row = db_session.scalar(
-        select(RentalOtp).where(RentalOtp.rental_id == UUID(rental_id))
+    hv_row = db_session.scalar(
+        select(HandoverVerification).where(
+            HandoverVerification.rental_id == UUID(rental_id)
+        )
     )
-    assert otp_row is not None
+    assert hv_row is not None
 
-    # Test expired OTP.
-    otp_row.expires_at = datetime.now(UTC) - timedelta(seconds=5)
+    # Test expired handover code (5-min expiry).
+    hv_row.expires_at = datetime.now(UTC) - timedelta(seconds=5)
     db_session.commit()
     exp_res = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/verify",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"otp": "000000", "rental_pass_token": pass_token},
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": "000000",
+            "rental_pass_token": pass_token,
+        },
     )
     assert exp_res.status_code == 400
-    assert exp_res.json()["code"] == "OTP_EXPIRED"
+    assert exp_res.json()["code"] == "HANDOVER_CODE_EXPIRED"
 
-    # Restore expiry and test attempt limit (max_attempts=5).
-    otp_row.expires_at = datetime.now(UTC) + timedelta(minutes=5)
-    otp_row.attempt_count = 4
+    # Regenerate fresh code after expiry -> verify attempt limit (max_attempts=5).
+    gen_res2 = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
+    )
+    assert gen_res2.status_code == 200
+    hv_row2 = db_session.scalar(
+        select(HandoverVerification)
+        .where(
+            HandoverVerification.rental_id == UUID(rental_id),
+            HandoverVerification.status == HandoverVerificationStatus.PENDING.value,
+        )
+        .order_by(HandoverVerification.created_at.desc())
+    )
+    assert hv_row2 is not None
+    hv_row2.attempt_count = 4
     db_session.commit()
     locked_res = client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/verify",
-        headers={"Authorization": f"Bearer {renter_token}"},
-        json={"otp": "000000", "rental_pass_token": pass_token},
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": "000000",
+            "rental_pass_token": pass_token,
+        },
     )
     assert locked_res.status_code == 429
-    assert locked_res.json()["code"] == "OTP_ATTEMPTS_EXCEEDED"
+    assert locked_res.json()["code"] == "HANDOVER_ATTEMPTS_EXCEEDED"
+
+    # Generate fresh code -> verify succeeds -> reuse prevention!
+    gen_res3 = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
+    )
+    assert gen_res3.status_code == 200
+    code3 = gen_res3.json()["handover_code"]
+    ok3 = client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": code3,
+            "rental_pass_token": pass_token,
+        },
+    )
+    assert ok3.status_code == 200
+
+    reuse_res = client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "handover_code": code3,
+            "rental_pass_token": pass_token,
+        },
+    )
+    assert reuse_res.status_code == 409
 
     # Test pass expiry rejection.
     rp = db_session.scalar(

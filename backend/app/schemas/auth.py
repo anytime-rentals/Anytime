@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
-from app.core.enums import DeliveryApprovalStatus, UserRole
+from app.core.enums import AuthOtpPurpose, DeliveryApprovalStatus, UserRole
 
 
 class UserProfileOut(BaseModel):
@@ -147,3 +147,36 @@ class AuthResponse(BaseModel):
 
     tokens: TokenPair
     user: UserSummaryOut
+
+
+class AuthOtpRequest(BaseModel):
+    """Request an authentication OTP strictly for registration or login verification."""
+
+    email: EmailStr
+    purpose: AuthOtpPurpose
+
+
+class AuthOtpAckResponse(BaseModel):
+    """Safe acknowledgement after requesting a registration/login OTP."""
+
+    message: str
+    purpose: AuthOtpPurpose
+    expires_at: datetime
+    dev_otp: str | None = None
+
+
+class AuthOtpVerifyRequest(BaseModel):
+    """Verify registration or login OTP."""
+
+    email: EmailStr
+    purpose: AuthOtpPurpose
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class AuthOtpVerifyOut(BaseModel):
+    """Result of verifying registration or login OTP."""
+
+    verified: bool
+    purpose: AuthOtpPurpose
+    user: UserSummaryOut
+    tokens: TokenPair | None = None

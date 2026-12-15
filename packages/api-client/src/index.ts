@@ -3,6 +3,9 @@ import type {
   AdminOverview,
   AdminUserSummary,
   ApiErrorPayload,
+  AuthOtpAckResponse,
+  AuthOtpPurpose,
+  AuthOtpVerifyResponse,
   AuthResponse,
   AvailabilityBlock,
   AvailabilityBlockCreateRequest,
@@ -12,13 +15,16 @@ import type {
   DeliveryComplaint,
   DeliveryComplaintStatus,
   DeliveryJob,
-  DeliveryOtpInitiateResponse,
   DeliveryPartnerProfile,
   DeliveryPartnerSummary,
   DeliveryPricingConfig,
   DeliveryPricingMode,
   DeliveryQuote,
   FulfillmentMode,
+  HandoverCodeGenerateResponse,
+  HandoverType,
+  HandoverVerificationSummary,
+  HandoverVerifyResponse,
   HealthResponse,
   ItemCreateRequest,
   ItemDiscoveryParams,
@@ -34,7 +40,6 @@ import type {
   NegotiationSummary,
   RegisterRequest,
   RentalAgreement,
-  RentalOtpInitiateResponse,
   RentalPassTokenResponse,
   RentalPassVerifyResponse,
   RentalRequestCreate,
@@ -441,54 +446,10 @@ export class AnytimeApiClient {
     );
   }
 
-  initiateDeliveryCollectionOtp(
-    jobId: string,
-  ): Promise<DeliveryOtpInitiateResponse> {
-    return this.request<DeliveryOtpInitiateResponse>(
-      `/delivery/jobs/${jobId}/collection/initiate`,
-      { method: "POST" },
-    );
-  }
-
-  verifyDeliveryCollectionOtp(
-    jobId: string,
-    otp: string,
-  ): Promise<DeliveryJob> {
-    return this.request<DeliveryJob>(
-      `/delivery/jobs/${jobId}/collection/verify`,
-      {
-        method: "POST",
-        body: JSON.stringify({ otp }),
-      },
-    );
-  }
-
   markDeliveryInTransit(jobId: string): Promise<DeliveryJob> {
     return this.request<DeliveryJob>(`/delivery/jobs/${jobId}/in-transit`, {
       method: "POST",
     });
-  }
-
-  initiateDeliveryCompletionOtp(
-    jobId: string,
-  ): Promise<DeliveryOtpInitiateResponse> {
-    return this.request<DeliveryOtpInitiateResponse>(
-      `/delivery/jobs/${jobId}/delivery/initiate`,
-      { method: "POST" },
-    );
-  }
-
-  verifyDeliveryCompletionOtp(
-    jobId: string,
-    otp: string,
-  ): Promise<DeliveryJob> {
-    return this.request<DeliveryJob>(
-      `/delivery/jobs/${jobId}/delivery/verify`,
-      {
-        method: "POST",
-        body: JSON.stringify({ otp }),
-      },
-    );
   }
 
   failDeliveryJob(jobId: string, reason: string): Promise<DeliveryJob> {
@@ -709,52 +670,64 @@ export class AnytimeApiClient {
     });
   }
 
-  initiatePickup(
-    rentalId: string,
-    rentalPassToken: string,
-  ): Promise<RentalOtpInitiateResponse> {
-    return this.request<RentalOtpInitiateResponse>(
-      `/rentals/${rentalId}/pickup/initiate`,
-      {
-        method: "POST",
-        body: JSON.stringify({ rental_pass_token: rentalPassToken }),
-      },
-    );
-  }
-
-  verifyPickup(
-    rentalId: string,
-    otp: string,
-    rentalPassToken: string,
-  ): Promise<RentalAgreement> {
-    return this.request<RentalAgreement>(`/rentals/${rentalId}/pickup/verify`, {
+  requestAuthOtp(
+    email: string,
+    purpose: AuthOtpPurpose,
+  ): Promise<AuthOtpAckResponse> {
+    return this.request<AuthOtpAckResponse>("/auth/otp/request", {
       method: "POST",
-      body: JSON.stringify({ otp, rental_pass_token: rentalPassToken }),
+      body: JSON.stringify({ email, purpose }),
     });
   }
 
-  initiateReturn(
-    rentalId: string,
-    rentalPassToken: string,
-  ): Promise<RentalOtpInitiateResponse> {
-    return this.request<RentalOtpInitiateResponse>(
-      `/rentals/${rentalId}/return/initiate`,
-      {
-        method: "POST",
-        body: JSON.stringify({ rental_pass_token: rentalPassToken }),
-      },
+  verifyAuthOtp(
+    email: string,
+    purpose: AuthOtpPurpose,
+    otp: string,
+  ): Promise<AuthOtpVerifyResponse> {
+    return this.request<AuthOtpVerifyResponse>("/auth/otp/verify", {
+      method: "POST",
+      body: JSON.stringify({ email, purpose, otp }),
+    });
+  }
+
+  generateHandoverCode(payload: {
+    rental_id: string;
+    delivery_job_id?: string;
+    handover_type: HandoverType;
+    rental_pass_token?: string;
+  }): Promise<HandoverCodeGenerateResponse> {
+    return this.request<HandoverCodeGenerateResponse>("/handovers/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  verifyHandoverCode(payload: {
+    rental_id: string;
+    delivery_job_id?: string;
+    handover_type: HandoverType;
+    handover_code: string;
+    rental_pass_token?: string;
+  }): Promise<HandoverVerifyResponse> {
+    return this.request<HandoverVerifyResponse>("/handovers/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getRentalHandovers(rentalId: string): Promise<HandoverVerificationSummary[]> {
+    return this.request<HandoverVerificationSummary[]>(
+      `/handovers/rentals/${rentalId}`,
+      { method: "GET" },
     );
   }
 
-  verifyReturn(
-    rentalId: string,
-    otp: string,
-    rentalPassToken: string,
-  ): Promise<RentalAgreement> {
-    return this.request<RentalAgreement>(`/rentals/${rentalId}/return/verify`, {
-      method: "POST",
-      body: JSON.stringify({ otp, rental_pass_token: rentalPassToken }),
-    });
+  getJobHandovers(jobId: string): Promise<HandoverVerificationSummary[]> {
+    return this.request<HandoverVerificationSummary[]>(
+      `/handovers/jobs/${jobId}`,
+      { method: "GET" },
+    );
   }
 }
 

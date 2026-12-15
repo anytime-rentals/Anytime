@@ -23,14 +23,14 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Implement geo/city discovery search & owner listing management in `apps/web`.
 
 ## M3: Negotiation, Rental ID, Rental Pass & Self-Fulfillment Lifecycle (Complete)
-- Implemented `rental_negotiations`, `negotiation_offers`, `negotiation_messages`, `rentals`, `rental_passes`, `rental_otps`, and `rental_events` models + migration `20261215_0003`.
+- Implemented `rental_negotiations`, `negotiation_offers`, `negotiation_messages`, `rentals`, `rental_passes`, `rental_events` (`20261215_0003`) + unified `handover_verifications` (`20261215_0005`).
 - Built immutable negotiation & counter-offer flow with expiry handling and atomic confirmation (`SELECT ... FOR UPDATE` availability locking + unique **Rental ID** and **Rental Pass** issuance).
-- Supported all four independent `pickup_mode` and `return_mode` combinations (`SELF` / `DELIVERY`) with complete `SELF` pickup and `SELF` return OTP workflows.
-- Integrated Negotiations, Rental Pass, and Self-Fulfillment OTP workflows in `apps/web`.
+- Supported all four independent `pickup_mode` and `return_mode` combinations (`SELF` / `DELIVERY`) with receiver-shown, giver-verified 6-digit **In-App Handover Code** workflows.
+- Integrated Negotiations, Rental Pass, and Self-Fulfillment In-App Handover Code workflows in `apps/web`.
 
 ## M4: Optional Delivery Partner Legs & Partner App (Complete)
-- Implemented `delivery_pricing_configs`, `delivery_jobs`, `delivery_job_otps`, `delivery_job_events`, `delivery_complaints`, and `admin_audit_logs` models + migration `20261215_0004`.
-- Built configurable DB delivery pricing (`FIXED` / `DISTANCE` via `DistanceProviderProtocol` + Haversine dev fallback), partner approval/suspension/availability & service-area eligibility, atomic `SELECT ... FOR UPDATE` job acceptance, and separate `COLLECTION` & `DELIVERY` OTP verification.
+- Implemented `delivery_pricing_configs`, `delivery_jobs`, `delivery_job_events`, `delivery_complaints`, and `admin_audit_logs` models (`20261215_0004`) + unified In-App Handover Code verification & Auth-only `auth_otps` isolation (`20261215_0005`).
+- Built configurable DB delivery pricing (`FIXED` / `DISTANCE` via `DistanceProviderProtocol` + Haversine dev fallback), partner approval/suspension/availability & service-area eligibility, atomic `SELECT ... FOR UPDATE` job acceptance, and role-strict collection/drop-off In-App Handover Codes.
 - Integrated independent `DELIVERY` pickup/return legs with M3 rentals (`PICKUP` → `ACTIVE`, `RETURN` → `RETURNED`, `SELF` creates zero jobs), privacy boundaries, `apps/delivery`, `apps/web`, and `apps/admin` monitoring/pricing/complaints.
 
 ## M5: Condition Evidence, Reviews & Disputes

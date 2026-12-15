@@ -25,9 +25,10 @@ Current Milestone: **M4 — Optional Delivery Partner Operations (Completed)**
 | M2-01 | Rental-only `items`, `item_media`, `item_availability_blocks` models, Alembic `20261215_0002`, & APIs | Backend / DB | Enforces self-fulfillment invariants, geo search, availability overlap & DB plan listing limits |
 | M2-02 | Nearby discovery, owner listing creation, pause/activate & date blocking UI in `apps/web` | Packages / Frontend | Wired via `@anytime/shared-types` and `@anytime/api-client` |
 | M3-01 | Immutable negotiation offers/messages, atomic rental confirmation, Rental ID, Rental Pass & availability locking | Backend / DB | Alembic `20261215_0003` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
-| M3-02 | Independent pickup/return modes, hashed OTP pickup/return lifecycle, lifecycle events & `apps/web` UI | Backend / Frontend | `NegotiationsPanel`, `RentalsPanel`, `DiscoveryPanel` request form |
-| M4-01 | Delivery partner approvals/availability, DB pricing, atomic job assignment, collection/delivery OTPs & rental integration | Backend / DB | Alembic `20261215_0004` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
-| M4-02 | Complete `apps/delivery` partner console, `apps/web` quote/tracking/OTP UI & `apps/admin` delivery ops | Packages / Frontend | Partner portal, pre-confirmation quotes, pricing config, complaints & audit logs |
+| M3-02 | Independent pickup/return modes, lifecycle events & `apps/web` UI | Backend / Frontend | `NegotiationsPanel`, `RentalsPanel`, `DiscoveryPanel` request form |
+| M4-01 | Delivery partner approvals/availability, DB pricing, atomic job assignment & rental integration | Backend / DB | Alembic `20261215_0004` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
+| M4-02 | Complete `apps/delivery` partner console, `apps/web` quote/tracking UI & `apps/admin` delivery ops | Packages / Frontend | Partner portal, pre-confirmation quotes, pricing config, complaints & audit logs |
+| M4-03 | Replace rental/delivery handover OTPs with **In-App Handover Code** across M3 + M4 & isolate Auth OTPs | Full-Stack / DB | Alembic `20261215_0005`, `handover_verifications`, `auth_otps`, `HandoverVerificationCard` |
 
 ---
 
@@ -42,6 +43,6 @@ Current Milestone: **M4 — Optional Delivery Partner Operations (Completed)**
 
 ## Blocked / Open Decisions
 
-- None in M4.
+- None in M4 (In-App Handover Code correction complete).
 - Distance calculation uses `HaversineDistanceProvider` fallback behind `DistanceProviderProtocol`; live external routing/maps API integration remains deferred until credentials are approved.
-- Outbound OTP delivery (SMS/email/push) uses a controlled dev-only `EXPOSE_DEV_OTP` gate (default `false`); production notification provider integration remains deferred.
+- Outbound Auth OTP delivery (for registration/login verification only; SMS/email) uses a controlled dev-only `EXPOSE_DEV_OTP` gate (default `false`); physical handovers never use OTPs.

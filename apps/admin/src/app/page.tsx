@@ -18,6 +18,7 @@ import type {
   DeliveryComplaint,
   DeliveryJob,
   DeliveryPricingConfig,
+  HandoverVerificationSummary,
   MembershipPlan,
 } from "@anytime/shared-types";
 
@@ -61,6 +62,9 @@ function AdminDashboard() {
     Record<string, string>
   >({});
   const [perKmInputs, setPerKmInputs] = useState<Record<string, string>>({});
+  const [jobHandovers, setJobHandovers] = useState<
+    Record<string, HandoverVerificationSummary[]>
+  >({});
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
@@ -370,6 +374,53 @@ function AdminDashboard() {
                     <p className="mt-2 text-xs text-[#34495E]">
                       Route: {job.origin_address} → {job.destination_address}
                     </p>
+                    <div className="mt-2">
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          void client
+                            .getJobHandovers(job.id)
+                            .then((res) =>
+                              setJobHandovers((prev) => ({
+                                ...prev,
+                                [job.id]: res,
+                              })),
+                            )
+                            .catch((e) =>
+                              setError(
+                                e instanceof Error
+                                  ? e.message
+                                  : "Failed to load handover audit.",
+                              ),
+                            )
+                        }
+                      >
+                        Inspect Handover Audit
+                      </Button>
+                      {(jobHandovers[job.id] ?? []).length > 0 && (
+                        <div className="mt-2 space-y-1 rounded bg-[#F2F4F5] p-2 text-xs text-[#34495E]">
+                          {jobHandovers[job.id].map((h) => (
+                            <div
+                              key={h.id}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="font-semibold text-[#172B40]">
+                                {h.handover_type}
+                              </span>
+                              <span>
+                                {h.status} • Attempts {h.attempt_count}/
+                                {h.max_attempts}
+                                {h.verified_at
+                                  ? ` • Verified ${new Date(
+                                      h.verified_at,
+                                    ).toLocaleString()}`
+                                  : ""}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     {(job.status === "PENDING_ASSIGNMENT" ||
                       job.status === "OFFERED" ||
                       job.status === "FAILED") && (

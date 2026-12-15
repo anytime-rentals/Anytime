@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   Badge,
   Button,
   Card,
+  HandoverVerificationCard,
   Input,
   useAuth,
 } from "@anytime/design-system";
 import type {
   DeliveryJob,
+  HandoverType,
+  HandoverVerificationSummary,
   RentalAgreement,
   RentalPassTokenResponse,
 } from "@anytime/shared-types";
@@ -37,9 +40,10 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
-  const [pickupOtp, setPickupOtp] = useState("");
-  const [returnOtp, setReturnOtp] = useState("");
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [handovers, setHandovers] = useState<HandoverVerificationSummary[]>([]);
+  const [generatedCodes, setGeneratedCodes] = useState<Record<string, string>>(
+    {},
+  );
   const [deliveryJobs, setDeliveryJobs] = useState<DeliveryJob[]>([]);
   const [complaintInputs, setComplaintInputs] = useState<Record<string, string>>(
     {},
@@ -115,9 +119,23 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     }
   }, [client, selected]);
 
+  const loadHandovers = useCallback(async () => {
+    if (!selected) {
+      setHandovers([]);
+      return;
+    }
+    try {
+      const list = await client.getRentalHandovers(selected.id);
+      setHandovers(list);
+    } catch {
+      setHandovers([]);
+    }
+  }, [client, selected]);
+
   useEffect(() => {
     void loadDeliveryJobs();
-  }, [loadDeliveryJobs]);
+    void loadHandovers();
+  }, [loadDeliveryJobs, loadHandovers]);
 
   if (!user) return null;
 
@@ -179,86 +197,79 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     }
   }
 
-  async function handleInitiatePickup() {
-    if (!selected || !activePassToken) return;
+  async function handleGenerateHandover(
+    handoverType: HandoverType,
+    deliveryJobId?: string,
+    passToken?: string,
+  ) {
+    if (!selected) return;
     setActing(true);
     setError(null);
-    setDevOtpHint(null);
+    setNotice(null);
+    const key = deliveryJobId ? `${deliveryJobId}:${handoverType}` : handoverType;
     try {
-      const res = await client.initiatePickup(selected.id, activePassToken);
+      const res = await client.generateHandoverCode({
+        rental_id: selected.id,
+        delivery_job_id: deliveryJobId,
+        handover_type: handoverType,
+        rental_pass_token: passToken || undefined,
+      });
+      setGeneratedCodes((prev) => ({
+        ...prev,
+        [key]: res.handover_code,
+      }));
       setNotice(
-        `Pickup OTP generated (expires ${new Date(
-          res.expires_at,
-        ).toLocaleTimeString()}). Share OTP with the renter at handover.`,
+        `In-App Handover Code generated for ${handoverType}. Valid for 5 minutes.`,
       );
-      if (res.dev_otp) setDevOtpHint(`Dev Pickup OTP: ${res.dev_otp}`);
-      await loadRentals();
+      await Promise.all([loadRentals(), loadDeliveryJobs(), loadHandovers()]);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to initiate pickup.",
+        err instanceof Error ? err.message : "Failed to generate handover code.",
       );
     } finally {
       setActing(false);
     }
   }
 
-  async function handleVerifyPickup(event: FormEvent) {
-    event.preventDefault();
-    if (!selected || !activePassToken) return;
+  async function handleVerifyHandover(
+    handoverType: HandoverType,
+    handoverCode: string,
+    deliveryJobId?: string,
+    passToken?: string,
+  ) {
+    if (!selected) return;
     setActing(true);
     setError(null);
+    setNotice(null);
     try {
-      await client.verifyPickup(selected.id, pickupOtp, activePassToken);
-      setPickupOtp("");
-      setDevOtpHint(null);
-      setNotice("Pickup OTP verified! Rental is now ACTIVE.");
-      await loadRentals();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Pickup verification failed.");
-    } finally {
-      setActing(false);
-    }
-  }
-
-  async function handleInitiateReturn() {
-    if (!selected || !activePassToken) return;
-    setActing(true);
-    setError(null);
-    setDevOtpHint(null);
-    try {
-      const res = await client.initiateReturn(selected.id, activePassToken);
-      setNotice(
-        `Return OTP generated (expires ${new Date(
-          res.expires_at,
-        ).toLocaleTimeString()}). Provide OTP to the owner upon return.`,
-      );
-      if (res.dev_otp) setDevOtpHint(`Dev Return OTP: ${res.dev_otp}`);
-      await loadRentals();
+      await client.verifyHandoverCode({
+        rental_id: selected.id,
+        delivery_job_id: deliveryJobId,
+        handover_type: handoverType,
+        handover_code: handoverCode,
+        rental_pass_token: passToken || undefined,
+      });
+      setNotice(`Handover ${handoverType} verified successfully.`);
+      await Promise.all([loadRentals(), loadDeliveryJobs(), loadHandovers()]);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to initiate return.",
+        err instanceof Error ? err.message : "Handover verification failed.",
       );
+      await loadHandovers();
     } finally {
       setActing(false);
     }
   }
 
-  async function handleVerifyReturn(event: FormEvent) {
-    event.preventDefault();
-    if (!selected || !activePassToken) return;
-    setActing(true);
-    setError(null);
-    try {
-      await client.verifyReturn(selected.id, returnOtp, activePassToken);
-      setReturnOtp("");
-      setDevOtpHint(null);
-      setNotice("Return OTP verified! Rental is now RETURNED.");
-      await loadRentals();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Return verification failed.");
-    } finally {
-      setActing(false);
-    }
+  function latestHandoverFor(
+    handoverType: HandoverType,
+    deliveryJobId?: string,
+  ): HandoverVerificationSummary | undefined {
+    return handovers.find(
+      (h) =>
+        h.handover_type === handoverType &&
+        (deliveryJobId ? h.delivery_job_id === deliveryJobId : !h.delivery_job_id),
+    );
   }
 
   return (
@@ -290,7 +301,6 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
       </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
-      {devOtpHint && <Alert tone="info">{devOtpHint}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
       {loading ? (
@@ -435,8 +445,8 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
               </Card>
 
               <Card
-                title="Fulfillment & OTP Lifecycle"
-                subtitle="Independent pickup and return execution (SELF or optional DELIVERY)"
+                title="Fulfillment & In-App Handover Verification"
+                subtitle="Independent pickup and return execution with 6-digit In-App Handover Codes"
               >
                 <div className="space-y-4">
                   {deliveryJobs.map((job) => {
@@ -446,6 +456,23 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                     const isRecipient =
                       (job.leg_type === "PICKUP" && isRenter) ||
                       (job.leg_type === "RETURN" && isOwner);
+                    const collectionType: HandoverType =
+                      job.leg_type === "PICKUP"
+                        ? "DELIVERY_PICKUP_COLLECTION"
+                        : "DELIVERY_RETURN_COLLECTION";
+                    const dropoffType: HandoverType =
+                      job.leg_type === "PICKUP"
+                        ? "DELIVERY_PICKUP_DROPOFF"
+                        : "DELIVERY_RETURN_DROPOFF";
+                    const collectionRecord = latestHandoverFor(
+                      collectionType,
+                      job.id,
+                    );
+                    const dropoffRecord = latestHandoverFor(
+                      dropoffType,
+                      job.id,
+                    );
+                    const dropoffKey = `${job.id}:${dropoffType}`;
                     return (
                       <div
                         key={job.id}
@@ -481,66 +508,67 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                             Failure Note: {job.failure_reason}
                           </p>
                         )}
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {isSender && job.status === "PARTNER_TO_PICKUP" && (
-                            <Button
-                              variant="accent"
-                              disabled={acting}
-                              onClick={() =>
-                                void client
-                                  .initiateDeliveryCollectionOtp(job.id)
-                                  .then((res) => {
-                                    setNotice(
-                                      `Collection OTP issued for ${job.job_code}. Share with partner at pickup.`,
-                                    );
-                                    if (res.dev_otp)
-                                      setDevOtpHint(
-                                        `Dev Collection OTP: ${res.dev_otp}`,
-                                      );
-                                  })
-                                  .catch((e) =>
-                                    setError(
-                                      e instanceof Error
-                                        ? e.message
-                                        : "Failed to issue collection OTP.",
-                                    ),
-                                  )
+                        {isSender && job.status === "PARTNER_TO_PICKUP" && (
+                          <div className="mt-3">
+                            <HandoverVerificationCard
+                              handoverTypeLabel={
+                                job.leg_type === "PICKUP"
+                                  ? "Delivery Pickup Collection (Owner → Partner)"
+                                  : "Delivery Return Collection (Renter → Partner)"
                               }
-                            >
-                              Issue Collection OTP for Courier
-                            </Button>
-                          )}
-                          {isRecipient &&
-                            (job.status === "ITEM_COLLECTED" ||
-                              job.status === "IN_TRANSIT") && (
-                              <Button
-                                variant="accent"
-                                disabled={acting}
-                                onClick={() =>
-                                  void client
-                                    .initiateDeliveryCompletionOtp(job.id)
-                                    .then((res) => {
-                                      setNotice(
-                                        `Delivery OTP issued for ${job.job_code}. Share with partner on arrival.`,
-                                      );
-                                      if (res.dev_otp)
-                                        setDevOtpHint(
-                                          `Dev Delivery OTP: ${res.dev_otp}`,
-                                        );
-                                    })
-                                    .catch((e) =>
-                                      setError(
-                                        e instanceof Error
-                                          ? e.message
-                                          : "Failed to issue delivery OTP.",
-                                      ),
-                                    )
+                              referenceLabel={job.job_code}
+                              viewerRole="GIVER"
+                              recipientPartyLabel="Delivery Partner"
+                              verifierPartyLabel={
+                                job.leg_type === "PICKUP" ? "Owner" : "Renter"
+                              }
+                              status={collectionRecord?.status}
+                              expiresAt={collectionRecord?.expires_at}
+                              attemptCount={collectionRecord?.attempt_count}
+                              maxAttempts={collectionRecord?.max_attempts}
+                              verifiedAt={collectionRecord?.verified_at}
+                              loading={acting}
+                              onRefreshStatus={() => void loadHandovers()}
+                              onVerify={(code) =>
+                                void handleVerifyHandover(
+                                  collectionType,
+                                  code,
+                                  job.id,
+                                )
+                              }
+                            />
+                          </div>
+                        )}
+                        {isRecipient &&
+                          (job.status === "ITEM_COLLECTED" ||
+                            job.status === "IN_TRANSIT") && (
+                            <div className="mt-3">
+                              <HandoverVerificationCard
+                                handoverTypeLabel={
+                                  job.leg_type === "PICKUP"
+                                    ? "Delivery Drop-off (Partner → Renter)"
+                                    : "Delivery Return Drop-off (Partner → Owner)"
                                 }
-                              >
-                                Issue Delivery OTP for Courier
-                              </Button>
-                            )}
-                        </div>
+                                referenceLabel={job.job_code}
+                                viewerRole="RECEIVER"
+                                recipientPartyLabel={
+                                  job.leg_type === "PICKUP" ? "Renter" : "Owner"
+                                }
+                                verifierPartyLabel="Delivery Partner"
+                                status={dropoffRecord?.status}
+                                expiresAt={dropoffRecord?.expires_at}
+                                attemptCount={dropoffRecord?.attempt_count}
+                                maxAttempts={dropoffRecord?.max_attempts}
+                                verifiedAt={dropoffRecord?.verified_at}
+                                generatedCode={generatedCodes[dropoffKey]}
+                                loading={acting}
+                                onRefreshStatus={() => void loadHandovers()}
+                                onGenerate={() =>
+                                  void handleGenerateHandover(dropoffType, job.id)
+                                }
+                              />
+                            </div>
+                          )}
                         <div className="mt-3 flex flex-wrap items-end gap-2">
                           <Input
                             label="Delivery Complaint (Optional)"
@@ -592,77 +620,101 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                   })}
 
                   {selected.pickup_mode === "SELF" &&
-                    isOwner &&
                     (selected.status === "CONFIRMED" ||
                       selected.status === "PICKUP_PENDING") && (
-                      <Button
-                        variant="accent"
-                        disabled={acting || !activePassToken}
-                        onClick={() => void handleInitiatePickup()}
-                      >
-                        Initiate Pickup & Generate OTP
-                      </Button>
-                    )}
-
-                  {selected.pickup_mode === "SELF" &&
-                    isRenter &&
-                    selected.status === "PICKUP_PENDING" && (
-                      <form
-                        onSubmit={handleVerifyPickup}
-                        className="flex flex-wrap items-end gap-3"
-                      >
-                        <Input
-                          label="Enter Pickup OTP from Owner"
-                          value={pickupOtp}
-                          onChange={(e) => setPickupOtp(e.target.value)}
-                          placeholder="6-digit OTP"
-                          required
-                        />
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          disabled={acting || !activePassToken}
-                        >
-                          Verify Pickup & Activate
-                        </Button>
-                      </form>
+                      <HandoverVerificationCard
+                        handoverTypeLabel="SELF Pickup (Owner → Renter)"
+                        referenceLabel={selected.rental_code}
+                        viewerRole={isRenter ? "RECEIVER" : "GIVER"}
+                        recipientPartyLabel="Renter"
+                        verifierPartyLabel="Owner"
+                        status={latestHandoverFor("SELF_PICKUP")?.status}
+                        expiresAt={latestHandoverFor("SELF_PICKUP")?.expires_at}
+                        attemptCount={
+                          latestHandoverFor("SELF_PICKUP")?.attempt_count
+                        }
+                        maxAttempts={
+                          latestHandoverFor("SELF_PICKUP")?.max_attempts
+                        }
+                        verifiedAt={
+                          latestHandoverFor("SELF_PICKUP")?.verified_at
+                        }
+                        generatedCode={
+                          isRenter ? generatedCodes["SELF_PICKUP"] : undefined
+                        }
+                        loading={acting}
+                        onRefreshStatus={() => void loadHandovers()}
+                        onGenerate={
+                          isRenter
+                            ? () =>
+                                void handleGenerateHandover(
+                                  "SELF_PICKUP",
+                                  undefined,
+                                  activePassToken,
+                                )
+                            : undefined
+                        }
+                        onVerify={
+                          isOwner
+                            ? (code) =>
+                                void handleVerifyHandover(
+                                  "SELF_PICKUP",
+                                  code,
+                                  undefined,
+                                  activePassToken,
+                                )
+                            : undefined
+                        }
+                      />
                     )}
 
                   {selected.return_mode === "SELF" &&
-                    isRenter &&
                     (selected.status === "ACTIVE" ||
                       selected.status === "RETURN_PENDING") && (
-                      <Button
-                        variant="accent"
-                        disabled={acting || !activePassToken}
-                        onClick={() => void handleInitiateReturn()}
-                      >
-                        Initiate Return & Generate OTP
-                      </Button>
-                    )}
-
-                  {selected.return_mode === "SELF" &&
-                    isOwner &&
-                    selected.status === "RETURN_PENDING" && (
-                      <form
-                        onSubmit={handleVerifyReturn}
-                        className="flex flex-wrap items-end gap-3"
-                      >
-                        <Input
-                          label="Enter Return OTP from Renter"
-                          value={returnOtp}
-                          onChange={(e) => setReturnOtp(e.target.value)}
-                          placeholder="6-digit OTP"
-                          required
-                        />
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          disabled={acting || !activePassToken}
-                        >
-                          Verify Return
-                        </Button>
-                      </form>
+                      <HandoverVerificationCard
+                        handoverTypeLabel="SELF Return (Renter → Owner)"
+                        referenceLabel={selected.rental_code}
+                        viewerRole={isOwner ? "RECEIVER" : "GIVER"}
+                        recipientPartyLabel="Owner"
+                        verifierPartyLabel="Renter"
+                        status={latestHandoverFor("SELF_RETURN")?.status}
+                        expiresAt={latestHandoverFor("SELF_RETURN")?.expires_at}
+                        attemptCount={
+                          latestHandoverFor("SELF_RETURN")?.attempt_count
+                        }
+                        maxAttempts={
+                          latestHandoverFor("SELF_RETURN")?.max_attempts
+                        }
+                        verifiedAt={
+                          latestHandoverFor("SELF_RETURN")?.verified_at
+                        }
+                        generatedCode={
+                          isOwner ? generatedCodes["SELF_RETURN"] : undefined
+                        }
+                        loading={acting}
+                        onRefreshStatus={() => void loadHandovers()}
+                        onGenerate={
+                          isOwner
+                            ? () =>
+                                void handleGenerateHandover(
+                                  "SELF_RETURN",
+                                  undefined,
+                                  activePassToken,
+                                )
+                            : undefined
+                        }
+                        onVerify={
+                          isRenter
+                            ? (code) =>
+                                void handleVerifyHandover(
+                                  "SELF_RETURN",
+                                  code,
+                                  undefined,
+                                  activePassToken,
+                                )
+                            : undefined
+                        }
+                      />
                     )}
                 </div>
               </Card>

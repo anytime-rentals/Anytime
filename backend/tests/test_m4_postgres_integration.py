@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from app.config import get_settings
-from app.core.enums import DeliveryApprovalStatus, DeliveryLegStatus, UserRole
+from app.core.enums import (
+    DeliveryApprovalStatus,
+    DeliveryLegStatus,
+    HandoverType,
+    RentalStatus,
+    UserRole,
+)
 from app.database import get_session_factory
 from app.main import create_app
 from app.models import (
@@ -161,7 +167,78 @@ def test_postgres_m4_concurrent_job_acceptance_prevented() -> None:
 
         assert sorted(r[0] for r in results) == [200, 409]
         winner = next(r[1] for r in results if r[0] == 200)
+        winning_partner_token = (
+            p1["tokens"]["access_token"]
+            if winner["assigned_partner_id"] == p1["user"]["id"]
+            else p2["tokens"]["access_token"]
+        )
         assert winner["status"] == DeliveryLegStatus.ACCEPTED.value
+
+        # Now complete DELIVERY pickup collection + concurrent drop-off verification race test!
+        client.post(
+            f"/api/v1/delivery/jobs/{job_id}/en-route-pickup",
+            headers={"Authorization": f"Bearer {winning_partner_token}"},
+        )
+        col_code = client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {winning_partner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+            },
+        ).json()["handover_code"]
+
+        def _verify_collection() -> tuple[int, dict]:
+            with _pg_client() as tc:
+                resp = tc.post(
+                    "/api/v1/handovers/verify",
+                    headers={"Authorization": f"Bearer {owner['tokens']['access_token']}"},
+                    json={
+                        "rental_id": rental_id,
+                        "delivery_job_id": job_id,
+                        "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                        "handover_code": col_code,
+                    },
+                )
+                return resp.status_code, resp.json()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            verify_results = list(pool.map(lambda _: _verify_collection(), range(2)))
+        assert sorted(r[0] for r in verify_results) == [200, 409]
+
+        client.post(
+            f"/api/v1/delivery/jobs/{job_id}/in-transit",
+            headers={"Authorization": f"Bearer {winning_partner_token}"},
+        )
+        drop_code = client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {renter['tokens']['access_token']}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+            },
+        ).json()["handover_code"]
+        drop_done = client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {winning_partner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+                "handover_code": drop_code,
+            },
+        )
+        assert drop_done.status_code == 200
+        assert drop_done.json()["delivery_job"]["status"] == DeliveryLegStatus.DELIVERED.value
+        assert (
+            client.get(
+                f"/api/v1/rentals/{rental_id}",
+                headers={"Authorization": f"Bearer {owner['tokens']['access_token']}"},
+            ).json()["status"]
+            == RentalStatus.ACTIVE.value
+        )
 
         # Cleanup created test records.
         session = get_session_factory()()

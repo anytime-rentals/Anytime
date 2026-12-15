@@ -10,8 +10,7 @@ from app.core.enums import (
     DeliveryApprovalStatus,
     DeliveryComplaintStatus,
     DeliveryLegStatus,
-    DeliveryOtpPurpose,
-    RentalOtpPurpose,
+    HandoverType,
     RentalStatus,
     UserRole,
 )
@@ -19,13 +18,11 @@ from app.core.security import hash_password
 from app.models import (
     AdminAuditLog,
     DeliveryJob,
-    DeliveryJobOtp,
-    RentalOtp,
+    HandoverVerification,
     User,
     UserProfile,
     UserRoleAssignment,
 )
-from app.modules.rentals.security_utils import hash_otp
 
 
 def _register_standard(client: TestClient, email: str, name: str) -> dict:
@@ -388,101 +385,167 @@ def test_delivery_plus_delivery_end_to_end_and_pricing_config(
         == 409
     )
 
-    # En route to pickup -> Owner issues collection OTP -> Partner verifies.
+    # En route to pickup -> Partner (designated Receiver) generates collection code;
+    # Owner (Giver/Verifier) enters code in their app.
     client.post(
         f"/api/v1/delivery/jobs/{pickup_job_id}/en-route-pickup",
         headers={"Authorization": f"Bearer {partner_token}"},
     )
     assert (
         client.post(
-            f"/api/v1/delivery/jobs/{pickup_job_id}/collection/initiate",
-            headers={"Authorization": f"Bearer {renter_token}"},
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+            },
         ).status_code
         == 403
     )
-    col_init = client.post(
-        f"/api/v1/delivery/jobs/{pickup_job_id}/collection/initiate",
-        headers={"Authorization": f"Bearer {owner_token}"},
-    )
-    assert col_init.status_code == 200
-    assert col_init.json()["dev_otp"] is None
-
-    col_otp = db_session.scalar(
-        select(DeliveryJobOtp).where(
-            DeliveryJobOtp.job_id == UUID(pickup_job_id),
-            DeliveryJobOtp.purpose == DeliveryOtpPurpose.COLLECTION.value,
-        )
-    )
-    assert col_otp is not None
-    col_otp.otp_hash = hash_otp(
-        rental_id=UUID(pickup_job_id),
-        purpose=DeliveryOtpPurpose.COLLECTION.value,
-        salt=col_otp.otp_salt,
-        otp="111222",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
-
-    # Wrong OTP fails; right OTP transitions to ITEM_COLLECTED.
     assert (
         client.post(
-            f"/api/v1/delivery/jobs/{pickup_job_id}/collection/verify",
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {renter_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+            },
+        ).status_code
+        == 403
+    )
+
+    col_gen = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": pickup_job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+        },
+    )
+    assert col_gen.status_code == 200
+    col_code = col_gen.json()["handover_code"]
+    assert len(col_code) == 6
+    assert col_gen.json()["rental"] is None
+
+    # Owner never receives plaintext code via GET endpoint.
+    owner_job_meta = client.get(
+        f"/api/v1/handovers/jobs/{pickup_job_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert owner_job_meta.status_code == 200
+    assert owner_job_meta.json()[0]["viewer_role"] == "GIVER"
+    assert "handover_code" not in owner_job_meta.json()[0]
+
+    # Partner cannot self-verify collection; wrong code fails; Owner verifies -> ITEM_COLLECTED.
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
             headers={"Authorization": f"Bearer {partner_token}"},
-            json={"otp": "000000"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                "handover_code": col_code,
+            },
+        ).status_code
+        == 403
+    )
+    wrong_col = "000000" if col_code != "000000" else "999999"
+    assert (
+        client.post(
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                "handover_code": wrong_col,
+            },
         ).status_code
         == 400
     )
     col_ver = client.post(
-        f"/api/v1/delivery/jobs/{pickup_job_id}/collection/verify",
-        headers={"Authorization": f"Bearer {partner_token}"},
-        json={"otp": "111222"},
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": pickup_job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+            "handover_code": col_code,
+        },
     )
     assert col_ver.status_code == 200
-    assert col_ver.json()["status"] == DeliveryLegStatus.ITEM_COLLECTED.value
+    assert col_ver.json()["delivery_job"]["status"] == DeliveryLegStatus.ITEM_COLLECTED.value
 
-    # Duplicate collection verification rejected.
+    # Duplicate collection verification rejected cleanly.
     assert (
         client.post(
-            f"/api/v1/delivery/jobs/{pickup_job_id}/collection/verify",
-            headers={"Authorization": f"Bearer {partner_token}"},
-            json={"otp": "111222"},
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                "handover_code": col_code,
+            },
         ).status_code
         == 409
     )
 
-    # Transit -> Renter issues Delivery OTP -> Partner verifies -> DELIVERED + Rental ACTIVE!
+    # Transit -> Renter generates drop-off code; Partner verifies -> DELIVERED + ACTIVE!
     client.post(
         f"/api/v1/delivery/jobs/{pickup_job_id}/in-transit",
         headers={"Authorization": f"Bearer {partner_token}"},
     )
-    del_init = client.post(
-        f"/api/v1/delivery/jobs/{pickup_job_id}/delivery/initiate",
+    assert (
+        client.post(
+            "/api/v1/handovers/generate",
+            headers={"Authorization": f"Bearer {partner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": pickup_job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+            },
+        ).status_code
+        == 403
+    )
+    del_gen = client.post(
+        "/api/v1/handovers/generate",
         headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": pickup_job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+        },
     )
-    assert del_init.status_code == 200
-    del_otp = db_session.scalar(
-        select(DeliveryJobOtp).where(
-            DeliveryJobOtp.job_id == UUID(pickup_job_id),
-            DeliveryJobOtp.purpose == DeliveryOtpPurpose.DELIVERY.value,
-        )
+    assert del_gen.status_code == 200
+    del_code = del_gen.json()["handover_code"]
+
+    # Partner sees NO code in GET.
+    partner_meta = client.get(
+        f"/api/v1/handovers/jobs/{pickup_job_id}",
+        headers={"Authorization": f"Bearer {partner_token}"},
     )
-    assert del_otp is not None
-    del_otp.otp_hash = hash_otp(
-        rental_id=UUID(pickup_job_id),
-        purpose=DeliveryOtpPurpose.DELIVERY.value,
-        salt=del_otp.otp_salt,
-        otp="333444",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
+    assert partner_meta.status_code == 200
+    assert partner_meta.json()[0]["viewer_role"] == "GIVER"
+    assert "handover_code" not in partner_meta.json()[0]
 
     del_ver = client.post(
-        f"/api/v1/delivery/jobs/{pickup_job_id}/delivery/verify",
+        "/api/v1/handovers/verify",
         headers={"Authorization": f"Bearer {partner_token}"},
-        json={"otp": "333444"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": pickup_job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_DROPOFF.value,
+            "handover_code": del_code,
+        },
     )
     assert del_ver.status_code == 200
-    assert del_ver.json()["status"] == DeliveryLegStatus.DELIVERED.value
+    assert del_ver.json()["delivery_job"]["status"] == DeliveryLegStatus.DELIVERED.value
+    assert del_ver.json()["rental"] is None
 
     rental_after_pickup = client.get(
         f"/api/v1/rentals/{rental_id}",
@@ -507,62 +570,67 @@ def test_delivery_plus_delivery_end_to_end_and_pricing_config(
         f"/api/v1/delivery/jobs/{ret_job_id}/en-route-pickup",
         headers={"Authorization": f"Bearer {partner_token}"},
     )
-    # Renter issues return collection OTP; Partner verifies.
-    client.post(
-        f"/api/v1/delivery/jobs/{ret_job_id}/collection/initiate",
-        headers={"Authorization": f"Bearer {renter_token}"},
-    )
-    ret_col_otp = db_session.scalar(
-        select(DeliveryJobOtp).where(
-            DeliveryJobOtp.job_id == UUID(ret_job_id),
-            DeliveryJobOtp.purpose == DeliveryOtpPurpose.COLLECTION.value,
-        )
-    )
-    assert ret_col_otp is not None
-    ret_col_otp.otp_hash = hash_otp(
-        rental_id=UUID(ret_job_id),
-        purpose=DeliveryOtpPurpose.COLLECTION.value,
-        salt=ret_col_otp.otp_salt,
-        otp="555666",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
-    client.post(
-        f"/api/v1/delivery/jobs/{ret_job_id}/collection/verify",
+    # DELIVERY Return Collection: Partner generates code -> Renter verifies -> ITEM_COLLECTED!
+    ret_col_gen = client.post(
+        "/api/v1/handovers/generate",
         headers={"Authorization": f"Bearer {partner_token}"},
-        json={"otp": "555666"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": ret_job_id,
+            "handover_type": HandoverType.DELIVERY_RETURN_COLLECTION.value,
+        },
     )
+    assert ret_col_gen.status_code == 200
+    ret_col_code = ret_col_gen.json()["handover_code"]
+
+    ret_col_ver = client.post(
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": ret_job_id,
+            "handover_type": HandoverType.DELIVERY_RETURN_COLLECTION.value,
+            "handover_code": ret_col_code,
+        },
+    )
+    assert ret_col_ver.status_code == 200
+    assert (
+        ret_col_ver.json()["delivery_job"]["status"]
+        == DeliveryLegStatus.ITEM_COLLECTED.value
+    )
+
     client.post(
         f"/api/v1/delivery/jobs/{ret_job_id}/in-transit",
         headers={"Authorization": f"Bearer {partner_token}"},
     )
-    # Owner issues return delivery OTP; Partner verifies -> RETURNED_TO_ORIGIN + Rental RETURNED!
-    client.post(
-        f"/api/v1/delivery/jobs/{ret_job_id}/delivery/initiate",
+    # DELIVERY Return Drop-off: Owner generates -> Partner verifies -> RETURNED!
+    ret_del_gen = client.post(
+        "/api/v1/handovers/generate",
         headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": ret_job_id,
+            "handover_type": HandoverType.DELIVERY_RETURN_DROPOFF.value,
+        },
     )
-    ret_del_otp = db_session.scalar(
-        select(DeliveryJobOtp).where(
-            DeliveryJobOtp.job_id == UUID(ret_job_id),
-            DeliveryJobOtp.purpose == DeliveryOtpPurpose.DELIVERY.value,
-        )
-    )
-    assert ret_del_otp is not None
-    ret_del_otp.otp_hash = hash_otp(
-        rental_id=UUID(ret_job_id),
-        purpose=DeliveryOtpPurpose.DELIVERY.value,
-        salt=ret_del_otp.otp_salt,
-        otp="777888",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
+    assert ret_del_gen.status_code == 200
+    ret_del_code = ret_del_gen.json()["handover_code"]
+
     ret_done = client.post(
-        f"/api/v1/delivery/jobs/{ret_job_id}/delivery/verify",
+        "/api/v1/handovers/verify",
         headers={"Authorization": f"Bearer {partner_token}"},
-        json={"otp": "777888"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": ret_job_id,
+            "handover_type": HandoverType.DELIVERY_RETURN_DROPOFF.value,
+            "handover_code": ret_del_code,
+        },
     )
     assert ret_done.status_code == 200
-    assert ret_done.json()["status"] == DeliveryLegStatus.RETURNED_TO_ORIGIN.value
+    assert (
+        ret_done.json()["delivery_job"]["status"]
+        == DeliveryLegStatus.RETURNED_TO_ORIGIN.value
+    )
 
     rental_final = client.get(
         f"/api/v1/rentals/{rental_id}",
@@ -624,32 +692,28 @@ def test_self_pickup_plus_delivery_return_and_hybrid_lifecycle(
         == []
     )
 
-    # Complete SELF pickup via M3 OTP -> Rental becomes ACTIVE -> RETURN job unlocks.
-    client.post(
-        f"/api/v1/rentals/{rental_id}/pickup/initiate",
-        headers={"Authorization": f"Bearer {owner_token}"},
-        json={"rental_pass_token": pass_token},
+    # Complete SELF pickup via In-App Handover Code -> Rental becomes ACTIVE -> RETURN job unlocks.
+    gen_self = client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {renter_token}"},
+        json={
+            "rental_id": rental_id,
+            "handover_type": HandoverType.SELF_PICKUP.value,
+            "rental_pass_token": pass_token,
+        },
     )
-    pickup_otp = db_session.scalar(
-        select(RentalOtp).where(
-            RentalOtp.rental_id == UUID(rental_id),
-            RentalOtp.purpose == RentalOtpPurpose.PICKUP.value,
-        )
-    )
-    assert pickup_otp is not None
-    pickup_otp.otp_hash = hash_otp(
-        rental_id=UUID(rental_id),
-        purpose=RentalOtpPurpose.PICKUP.value,
-        salt=pickup_otp.otp_salt,
-        otp="246810",
-        secret_key=test_settings.jwt_secret_key,
-    )
-    db_session.commit()
+    assert gen_self.status_code == 200
+    self_code = gen_self.json()["handover_code"]
     assert (
         client.post(
-            f"/api/v1/rentals/{rental_id}/pickup/verify",
-            headers={"Authorization": f"Bearer {renter_token}"},
-            json={"otp": "246810", "rental_pass_token": pass_token},
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "handover_type": HandoverType.SELF_PICKUP.value,
+                "handover_code": self_code,
+                "rental_pass_token": pass_token,
+            },
         ).status_code
         == 200
     )
@@ -783,7 +847,7 @@ def test_job_expiry_rejection_failure_complaint_and_cancellation(
     assert final_job["status"] == DeliveryLegStatus.CANCELLED.value
 
 
-def test_delivery_otp_expiry_and_attempt_limits(
+def test_delivery_handover_expiry_and_attempt_limits(
     client: TestClient,
     db_session: Session,
 ) -> None:
@@ -809,8 +873,9 @@ def test_delivery_otp_expiry_and_attempt_limits(
         pickup_mode="DELIVERY",
         return_mode="SELF",
     )
+    rental_id = conf["rental"]["id"]
     job_id = client.get(
-        f"/api/v1/delivery/rentals/{conf['rental']['id']}/jobs",
+        f"/api/v1/delivery/rentals/{rental_id}/jobs",
         headers={"Authorization": f"Bearer {owner_token}"},
     ).json()[0]["id"]
 
@@ -823,32 +888,67 @@ def test_delivery_otp_expiry_and_attempt_limits(
         headers={"Authorization": f"Bearer {partner_token}"},
     )
     client.post(
-        f"/api/v1/delivery/jobs/{job_id}/collection/initiate",
-        headers={"Authorization": f"Bearer {owner_token}"},
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+        },
     )
 
-    otp_row = db_session.scalar(
-        select(DeliveryJobOtp).where(DeliveryJobOtp.job_id == UUID(job_id))
+    hv_row = db_session.scalar(
+        select(HandoverVerification).where(
+            HandoverVerification.delivery_job_id == UUID(job_id)
+        )
     )
-    assert otp_row is not None
-    otp_row.expires_at = datetime.now(UTC) - timedelta(seconds=5)
+    assert hv_row is not None
+    hv_row.expires_at = datetime.now(UTC) - timedelta(seconds=5)
     db_session.commit()
     assert (
         client.post(
-            f"/api/v1/delivery/jobs/{job_id}/collection/verify",
-            headers={"Authorization": f"Bearer {partner_token}"},
-            json={"otp": "000000"},
+            "/api/v1/handovers/verify",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "rental_id": rental_id,
+                "delivery_job_id": job_id,
+                "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+                "handover_code": "000000",
+            },
         ).json()["code"]
-        == "OTP_EXPIRED"
+        == "HANDOVER_CODE_EXPIRED"
     )
 
-    otp_row.expires_at = datetime.now(UTC) + timedelta(minutes=5)
-    otp_row.attempt_count = 4
+    # Regenerate fresh code and test attempt limit (max 5).
+    client.post(
+        "/api/v1/handovers/generate",
+        headers={"Authorization": f"Bearer {partner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+        },
+    )
+    hv_row2 = db_session.scalar(
+        select(HandoverVerification)
+        .where(
+            HandoverVerification.delivery_job_id == UUID(job_id),
+            HandoverVerification.status == "PENDING",
+        )
+        .order_by(HandoverVerification.created_at.desc())
+    )
+    assert hv_row2 is not None
+    hv_row2.attempt_count = 4
     db_session.commit()
     locked = client.post(
-        f"/api/v1/delivery/jobs/{job_id}/collection/verify",
-        headers={"Authorization": f"Bearer {partner_token}"},
-        json={"otp": "000000"},
+        "/api/v1/handovers/verify",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "rental_id": rental_id,
+            "delivery_job_id": job_id,
+            "handover_type": HandoverType.DELIVERY_PICKUP_COLLECTION.value,
+            "handover_code": "000000",
+        },
     )
     assert locked.status_code == 429
-    assert locked.json()["code"] == "OTP_ATTEMPTS_EXCEEDED"
+    assert locked.json()["code"] == "HANDOVER_ATTEMPTS_EXCEEDED"

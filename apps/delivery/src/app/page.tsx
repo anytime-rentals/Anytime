@@ -6,11 +6,17 @@ import {
   Badge,
   Button,
   Card,
+  HandoverVerificationCard,
   Input,
   ProtectedAuthShell,
   useAuth,
 } from "@anytime/design-system";
-import type { DeliveryJob, DeliveryPartnerSummary } from "@anytime/shared-types";
+import type {
+  DeliveryJob,
+  DeliveryPartnerSummary,
+  HandoverType,
+  HandoverVerificationSummary,
+} from "@anytime/shared-types";
 
 type DeliveryTab = "AVAILABLE" | "MY_JOBS" | "PROFILE";
 
@@ -39,7 +45,12 @@ function DeliveryPartnerDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
-  const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
+  const [handoversByJob, setHandoversByJob] = useState<
+    Record<string, HandoverVerificationSummary[]>
+  >({});
+  const [generatedCodes, setGeneratedCodes] = useState<Record<string, string>>(
+    {},
+  );
   const [reasonInputs, setReasonInputs] = useState<Record<string, string>>({});
 
   const [vehicleType, setVehicleType] = useState(
@@ -94,6 +105,28 @@ function DeliveryPartnerDashboard() {
       ]);
       setSummary(sum);
       setMyJobs(mine);
+
+      const activeForHandovers = mine.filter(
+        (j) =>
+          j.status === "PARTNER_TO_PICKUP" ||
+          j.status === "ITEM_COLLECTED" ||
+          j.status === "IN_TRANSIT",
+      );
+      if (activeForHandovers.length > 0) {
+        const entries = await Promise.all(
+          activeForHandovers.map(async (j) => {
+            try {
+              const hs = await client.getJobHandovers(j.id);
+              return [j.id, hs] as const;
+            } catch {
+              return [j.id, []] as const;
+            }
+          }),
+        );
+        setHandoversByJob(Object.fromEntries(entries));
+      } else {
+        setHandoversByJob({});
+      }
 
       if (user.delivery_partner_profile?.is_available) {
         const avail = await client.getAvailableDeliveryJobs();
@@ -434,37 +467,54 @@ function DeliveryPartnerDashboard() {
                     </Button>
                   )}
 
-                  {job.status === "PARTNER_TO_PICKUP" && (
-                    <div className="flex flex-wrap items-end gap-2">
-                      <Input
-                        label="Collection OTP (from Sender)"
-                        value={otpInputs[job.id] ?? ""}
-                        onChange={(e) =>
-                          setOtpInputs((prev) => ({
-                            ...prev,
-                            [job.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="6-digit OTP"
-                      />
-                      <Button
-                        variant="accent"
-                        disabled={acting || !(otpInputs[job.id] ?? "").trim()}
-                        onClick={() =>
-                          void runJobAction(
-                            () =>
-                              client.verifyDeliveryCollectionOtp(
-                                job.id,
-                                otpInputs[job.id] ?? "",
-                              ),
-                            `Collection verified for ${job.job_code}.`,
-                          )
-                        }
-                      >
-                        Verify Collection
-                      </Button>
-                    </div>
-                  )}
+                  {job.status === "PARTNER_TO_PICKUP" && (() => {
+                    const collectionType: HandoverType =
+                      job.leg_type === "PICKUP"
+                        ? "DELIVERY_PICKUP_COLLECTION"
+                        : "DELIVERY_RETURN_COLLECTION";
+                    const rec = (handoversByJob[job.id] ?? []).find(
+                      (h) => h.handover_type === collectionType,
+                    );
+                    const key = `${job.id}:${collectionType}`;
+                    return (
+                      <div className="w-full">
+                        <HandoverVerificationCard
+                          handoverTypeLabel={
+                            job.leg_type === "PICKUP"
+                              ? "Delivery Pickup Collection (Owner → Partner)"
+                              : "Delivery Return Collection (Renter → Partner)"
+                          }
+                          referenceLabel={job.job_code}
+                          viewerRole="RECEIVER"
+                          recipientPartyLabel="Delivery Partner"
+                          verifierPartyLabel={
+                            job.leg_type === "PICKUP" ? "Owner" : "Renter"
+                          }
+                          status={rec?.status}
+                          expiresAt={rec?.expires_at}
+                          attemptCount={rec?.attempt_count}
+                          maxAttempts={rec?.max_attempts}
+                          verifiedAt={rec?.verified_at}
+                          generatedCode={generatedCodes[key]}
+                          loading={acting}
+                          onRefreshStatus={() => void loadDeliveryData()}
+                          onGenerate={() =>
+                            void runJobAction(async () => {
+                              const res = await client.generateHandoverCode({
+                                rental_id: job.rental_id,
+                                delivery_job_id: job.id,
+                                handover_type: collectionType,
+                              });
+                              setGeneratedCodes((prev) => ({
+                                ...prev,
+                                [key]: res.handover_code,
+                              }));
+                            }, `In-App Handover Code generated for ${job.job_code}. Show it to the ${job.leg_type === "PICKUP" ? "Owner" : "Renter"} to enter in their app.`)
+                          }
+                        />
+                      </div>
+                    );
+                  })()}
 
                   {job.status === "ITEM_COLLECTED" && (
                     <Button
@@ -481,37 +531,51 @@ function DeliveryPartnerDashboard() {
                     </Button>
                   )}
 
-                  {job.status === "IN_TRANSIT" && (
-                    <div className="flex flex-wrap items-end gap-2">
-                      <Input
-                        label="Delivery OTP (from Recipient)"
-                        value={otpInputs[job.id] ?? ""}
-                        onChange={(e) =>
-                          setOtpInputs((prev) => ({
-                            ...prev,
-                            [job.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="6-digit OTP"
-                      />
-                      <Button
-                        variant="accent"
-                        disabled={acting || !(otpInputs[job.id] ?? "").trim()}
-                        onClick={() =>
-                          void runJobAction(
-                            () =>
-                              client.verifyDeliveryCompletionOtp(
-                                job.id,
-                                otpInputs[job.id] ?? "",
-                              ),
-                            `Delivery verified and completed for ${job.job_code}.`,
-                          )
-                        }
-                      >
-                        Verify Delivery Completion
-                      </Button>
-                    </div>
-                  )}
+                  {job.status === "IN_TRANSIT" && (() => {
+                    const dropoffType: HandoverType =
+                      job.leg_type === "PICKUP"
+                        ? "DELIVERY_PICKUP_DROPOFF"
+                        : "DELIVERY_RETURN_DROPOFF";
+                    const rec = (handoversByJob[job.id] ?? []).find(
+                      (h) => h.handover_type === dropoffType,
+                    );
+                    return (
+                      <div className="w-full">
+                        <HandoverVerificationCard
+                          handoverTypeLabel={
+                            job.leg_type === "PICKUP"
+                              ? "Delivery Drop-off (Partner → Renter)"
+                              : "Delivery Return Drop-off (Partner → Owner)"
+                          }
+                          referenceLabel={job.job_code}
+                          viewerRole="GIVER"
+                          recipientPartyLabel={
+                            job.leg_type === "PICKUP" ? "Renter" : "Owner"
+                          }
+                          verifierPartyLabel="Delivery Partner"
+                          status={rec?.status}
+                          expiresAt={rec?.expires_at}
+                          attemptCount={rec?.attempt_count}
+                          maxAttempts={rec?.max_attempts}
+                          verifiedAt={rec?.verified_at}
+                          loading={acting}
+                          onRefreshStatus={() => void loadDeliveryData()}
+                          onVerify={(code) =>
+                            void runJobAction(
+                              () =>
+                                client.verifyHandoverCode({
+                                  rental_id: job.rental_id,
+                                  delivery_job_id: job.id,
+                                  handover_type: dropoffType,
+                                  handover_code: code,
+                                }),
+                              `Delivery drop-off verified and completed for ${job.job_code}.`,
+                            )
+                          }
+                        />
+                      </div>
+                    );
+                  })()}
 
                   {(job.status === "ACCEPTED" ||
                     job.status === "PARTNER_TO_PICKUP" ||
