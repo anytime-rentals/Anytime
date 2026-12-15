@@ -54,13 +54,14 @@ ANYTIME is structured as a **monorepo** pairing three purpose-built Next.js fron
 
 1. **Rental-Only Marketplace:** Listings only model rental rates (`hourly`, `daily`, `weekly`, `deposit`) and availability windows. There is no purchase price or sale checkout flow anywhere in the schema or API.
 2. **Unified Owner + Renter Account:** Every standard `USER` account can both publish items and book items without creating separate accounts.
-3. **Unique Rental ID & Rental Pass:** Confirmed rentals generate a human-readable `rental_code` (Rental ID) and a signed/verifiable `rental_pass_token` (Rental Pass) used across self-handover and delivery-partner handover.
+3. **Unique Rental ID & Rental Pass:** Confirmed rentals generate a non-guessable human-readable `rental_code` (Rental ID) and an HMAC-derived `RentalPass` whose SHA-256 hash is stored in `rental_passes` with expiry, revocation, rotation, and participant-only verification.
 4. **Independent Pickup & Return Preferences:**
-   - `pickup_mode` (`SELF | DELIVERY`) and `return_mode` (`SELF | DELIVERY`) are stored and fulfilled independently.
+   - `pickup_mode` (`SELF | DELIVERY`) and `return_mode` (`SELF | DELIVERY`) are stored and fulfilled independently across all four combinations.
    - `SELF` pickup and `SELF` return are always permitted regardless of delivery partner availability or optional delivery toggles.
-5. **OTP + Condition Evidence Chain:**
-   - Handover requires `PRE_HANDOVER` condition evidence + handover OTP verification.
-   - Return requires `POST_RETURN` condition evidence + return OTP verification.
+5. **Negotiation, Availability Locking & OTP Lifecycle (M3–M5):**
+   - Negotiations persist immutable `negotiation_offers` records; mutual acceptance locks the `Item` row (`SELECT ... FOR UPDATE`), creates the `Rental`, and inserts an atomic `CONFIRMED_RENTAL` block in `item_availability_blocks` (released only on valid pre-fulfilment cancellation).
+   - **Rental State Machine:** `CONFIRMED` → `PICKUP_PENDING` (Owner initiates pickup OTP) → `ACTIVE` (Renter verifies pickup OTP) → `RETURN_PENDING` (Renter initiates return OTP) → `RETURNED` (Owner verifies return OTP), with `CANCELLED` permitted prior to `ACTIVE`.
+   - Separate keyed-HMAC OTPs (`PICKUP` / `RETURN`) enforce expiry, attempt limits, cooldowns, and single-use verification; condition evidence checkpoints (`PRE_HANDOVER` / `POST_RETURN`) layer onto handover/return in M5.
 6. **Configurable Membership Plans:** Plan entitlements (listing limits, fee discounts, priority support, deposit waivers) live in database-backed `membership_plans` managed via `apps/admin` rather than hardcoded constants.
 
 ---

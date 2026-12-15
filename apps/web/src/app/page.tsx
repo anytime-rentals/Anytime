@@ -15,9 +15,17 @@ import type {
   MyMembershipsResponse,
 } from "@anytime/shared-types";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
+import { NegotiationsPanel } from "@/components/NegotiationsPanel";
 import { OwnerListingsPanel } from "@/components/OwnerListingsPanel";
+import { RentalsPanel } from "@/components/RentalsPanel";
 
-type WebTab = "DISCOVERY" | "MY_LISTINGS" | "PROFILE" | "MEMBERSHIPS";
+type WebTab =
+  | "DISCOVERY"
+  | "MY_LISTINGS"
+  | "NEGOTIATIONS"
+  | "RENTALS"
+  | "PROFILE"
+  | "MEMBERSHIPS";
 
 export default function WebWorkspacePage() {
   return (
@@ -39,6 +47,7 @@ function WebDashboard() {
   const [tab, setTab] = useState<WebTab>(
     user?.active_role === "OWNER" ? "MY_LISTINGS" : "DISCOVERY",
   );
+  const [focusedRentalId, setFocusedRentalId] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState(user?.profile.full_name ?? "");
   const [city, setCity] = useState(user?.profile.city ?? "");
@@ -160,6 +169,18 @@ function WebDashboard() {
           My Listings (Owner)
         </Button>
         <Button
+          variant={tab === "NEGOTIATIONS" ? "primary" : "outline"}
+          onClick={() => setTab("NEGOTIATIONS")}
+        >
+          Negotiations
+        </Button>
+        <Button
+          variant={tab === "RENTALS" ? "primary" : "outline"}
+          onClick={() => setTab("RENTALS")}
+        >
+          Rentals & Pass
+        </Button>
+        <Button
           variant={tab === "PROFILE" ? "primary" : "outline"}
           onClick={() => setTab("PROFILE")}
         >
@@ -173,8 +194,21 @@ function WebDashboard() {
         </Button>
       </nav>
 
-      {tab === "DISCOVERY" && <DiscoveryPanel />}
+      {tab === "DISCOVERY" && (
+        <DiscoveryPanel onRequestCreated={() => setTab("NEGOTIATIONS")} />
+      )}
       {tab === "MY_LISTINGS" && <OwnerListingsPanel />}
+      {tab === "NEGOTIATIONS" && (
+        <NegotiationsPanel
+          onRentalConfirmed={(rentalId) => {
+            setFocusedRentalId(rentalId);
+            setTab("RENTALS");
+          }}
+        />
+      )}
+      {tab === "RENTALS" && (
+        <RentalsPanel initialRentalId={focusedRentalId} />
+      )}
 
       {tab === "PROFILE" && (
         <Card

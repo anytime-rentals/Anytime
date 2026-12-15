@@ -9,10 +9,14 @@ import {
   Input,
   useAuth,
 } from "@anytime/design-system";
-import type { ItemSummary } from "@anytime/shared-types";
+import type { FulfillmentMode, ItemSummary } from "@anytime/shared-types";
 
-export function DiscoveryPanel() {
-  const { client } = useAuth();
+export interface DiscoveryPanelProps {
+  onRequestCreated?: () => void;
+}
+
+export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
+  const { user, client } = useAuth();
   const [items, setItems] = useState<ItemSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -28,6 +32,17 @@ export function DiscoveryPanel() {
   const [radiusKm, setRadiusKm] = useState("15");
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
+
+  const [reqStartAt, setReqStartAt] = useState("");
+  const [reqEndAt, setReqEndAt] = useState("");
+  const [reqDailyRupees, setReqDailyRupees] = useState("");
+  const [reqDepositRupees, setReqDepositRupees] = useState("");
+  const [reqPickupMode, setReqPickupMode] = useState<FulfillmentMode>("SELF");
+  const [reqReturnMode, setReqReturnMode] = useState<FulfillmentMode>("SELF");
+  const [reqMessage, setReqMessage] = useState("");
+  const [reqSubmitting, setReqSubmitting] = useState(false);
+  const [reqNotice, setReqNotice] = useState<string | null>(null);
+  const [reqError, setReqError] = useState<string | null>(null);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
@@ -76,6 +91,47 @@ export function DiscoveryPanel() {
   useEffect(() => {
     void runSearch();
   }, [runSearch]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    setReqDailyRupees(String(Math.round(selectedItem.daily_rate_paise / 100)));
+    setReqDepositRupees(
+      String(Math.round(selectedItem.security_deposit_paise / 100)),
+    );
+    setReqPickupMode("SELF");
+    setReqReturnMode("SELF");
+    setReqNotice(null);
+    setReqError(null);
+  }, [selectedItem]);
+
+  async function handleCreateRequest(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedItem) return;
+    setReqSubmitting(true);
+    setReqNotice(null);
+    setReqError(null);
+    try {
+      await client.createRentalRequest({
+        item_id: selectedItem.id,
+        start_at: new Date(reqStartAt).toISOString(),
+        end_at: new Date(reqEndAt).toISOString(),
+        proposed_daily_rate_paise: Math.round(Number(reqDailyRupees) * 100),
+        proposed_deposit_paise: Math.round(Number(reqDepositRupees || "0") * 100),
+        pickup_mode: reqPickupMode,
+        return_mode: reqReturnMode,
+        initial_message: reqMessage || undefined,
+      });
+      setReqNotice("Rental request sent! Switching to Negotiations...");
+      setReqMessage("");
+      onRequestCreated?.();
+    } catch (err) {
+      setReqError(
+        err instanceof Error ? err.message : "Failed to send rental request.",
+      );
+    } finally {
+      setReqSubmitting(false);
+    }
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -222,12 +278,106 @@ export function DiscoveryPanel() {
           </div>
           <div className="mt-4 flex items-center justify-between">
             <p className="text-xs text-[#5C6873]">
-              Rental requests & negotiation will unlock in Milestone 3.
+              Self-pickup and self-return are always available.
             </p>
             <Button variant="outline" onClick={() => setSelectedItem(null)}>
               Close Detail
             </Button>
           </div>
+
+          {user && selectedItem.owner_id !== user.id ? (
+            <form
+              onSubmit={handleCreateRequest}
+              className="mt-5 space-y-3 border-t border-[#DCE1E5] pt-4"
+            >
+              <p className="text-sm font-semibold text-[#172B40]">
+                Request Rental & Negotiate Terms
+              </p>
+              {reqNotice && <Alert tone="success">{reqNotice}</Alert>}
+              {reqError && <Alert tone="error">{reqError}</Alert>}
+              <div className="grid gap-3 md:grid-cols-2">
+                <Input
+                  label="Rental Start"
+                  type="datetime-local"
+                  value={reqStartAt}
+                  onChange={(e) => setReqStartAt(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Rental End"
+                  type="datetime-local"
+                  value={reqEndAt}
+                  onChange={(e) => setReqEndAt(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Proposed Daily Rate (₹)"
+                  type="number"
+                  min="1"
+                  value={reqDailyRupees}
+                  onChange={(e) => setReqDailyRupees(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Proposed Deposit (₹)"
+                  type="number"
+                  min="0"
+                  value={reqDepositRupees}
+                  onChange={(e) => setReqDepositRupees(e.target.value)}
+                  required
+                />
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
+                    Pickup Mode
+                  </label>
+                  <select
+                    value={reqPickupMode}
+                    onChange={(e) =>
+                      setReqPickupMode(e.target.value as FulfillmentMode)
+                    }
+                    className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  >
+                    <option value="SELF">SELF (Always available)</option>
+                    {selectedItem.allows_delivery_pickup && (
+                      <option value="DELIVERY">DELIVERY (Optional)</option>
+                    )}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
+                    Return Mode
+                  </label>
+                  <select
+                    value={reqReturnMode}
+                    onChange={(e) =>
+                      setReqReturnMode(e.target.value as FulfillmentMode)
+                    }
+                    className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  >
+                    <option value="SELF">SELF (Always available)</option>
+                    {selectedItem.allows_delivery_return && (
+                      <option value="DELIVERY">DELIVERY (Optional)</option>
+                    )}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <Input
+                    label="Message to Owner (Optional)"
+                    value={reqMessage}
+                    onChange={(e) => setReqMessage(e.target.value)}
+                    placeholder="Pickup timing or usage notes..."
+                  />
+                </div>
+              </div>
+              <Button type="submit" variant="accent" disabled={reqSubmitting}>
+                {reqSubmitting ? "Sending..." : "Send Rental Request"}
+              </Button>
+            </form>
+          ) : (
+            <p className="mt-4 text-xs text-[#5C6873]">
+              You own this listing and cannot negotiate on your own item.
+            </p>
+          )}
         </Card>
       )}
 

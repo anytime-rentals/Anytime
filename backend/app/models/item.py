@@ -111,6 +111,11 @@ class ItemAvailabilityBlock(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=AvailabilityBlockReason.OWNER_BLOCK.value,
         nullable=False,
     )
+    rental_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("rentals.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     item: Mapped["Item"] = relationship(back_populates="availability_blocks")

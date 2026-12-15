@@ -42,28 +42,30 @@
 - **`item_media`**
   - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `media_url`, `object_key`, `media_type` (`IMAGE | VIDEO`), `sort_order`
 - **`item_availability_blocks`**
-  - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `starts_at`, `ends_at` (`ends_at > starts_at` check constraint), `reason` (`OWNER_BLOCK | CONFIRMED_RENTAL`), `notes`
+  - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `rental_id` (nullable FK `rentals.id`, indexed, added in M3), `starts_at`, `ends_at` (`ends_at > starts_at` check constraint), `reason` (`OWNER_BLOCK | CONFIRMED_RENTAL`), `notes`
 
-### Negotiation & Rentals
+### Negotiation, Rentals, Rental Pass & OTPs (Implemented in M3)
 - **`rental_negotiations`**
-  - `id` (UUID PK), `item_id` (FK `items.id`), `owner_id` (FK `users.id`), `renter_id` (FK `users.id`)
-  - `requested_start_at`, `requested_end_at`, `proposed_daily_rate_cents`, `proposed_deposit_cents`
-  - `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`)
-  - `status` (`OPEN | ACCEPTED | REJECTED | EXPIRED | CANCELLED`)
+  - `id` (UUID PK), `item_id` (FK `items.id`, indexed), `owner_id` (FK `users.id`, indexed), `renter_id` (FK `users.id`, indexed)
+  - `status` (`REQUESTED | NEGOTIATING | ACCEPTED | REJECTED | CANCELLED | EXPIRED`), `current_offer_id` (UUID nullable), `expires_at`, `accepted_at`, `confirmed_rental_id` (unique UUID nullable)
+  - Check constraint: `owner_id <> renter_id`
+- **`negotiation_offers`** (immutable offer & counter-offer history)
+  - `id` (UUID PK), `negotiation_id` (FK `rental_negotiations.id`, indexed), `offered_by_user_id` (FK `users.id`), `offer_number` (unique per negotiation)
+  - `start_at`, `end_at`, `daily_rate_paise`, `total_rental_paise`, `security_deposit_paise`, `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`), `terms_note`, `status` (`PENDING | SUPERSEDED | ACCEPTED | REJECTED | EXPIRED`), `expires_at`
 - **`negotiation_messages`**
-  - `id` (UUID PK), `negotiation_id` (FK `rental_negotiations.id`), `sender_id` (FK `users.id`), `message_text`, `offer_daily_rate_cents` (nullable)
+  - `id` (UUID PK), `negotiation_id` (FK `rental_negotiations.id`, indexed), `sender_id` (FK `users.id`), `offer_id` (nullable FK `negotiation_offers.id`), `message_text`
 - **`rentals`**
-  - `id` (UUID PK), `rental_code` (unique human-readable **Rental ID**, e.g. `RNT-2026-000123`)
-  - `rental_pass_token` (unique **Rental Pass** verification code/hash)
-  - `negotiation_id` (FK `rental_negotiations.id`, nullable), `item_id` (FK `items.id`), `owner_id` (FK `users.id`), `renter_id` (FK `users.id`)
-  - `start_at`, `end_at`, `agreed_daily_rate_cents`, `agreed_deposit_cents`, `total_rental_cents`
-  - `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`)
-  - `status` (`CONFIRMED | PICKUP_PENDING | HANDED_OVER | ACTIVE | RETURN_PENDING | RETURNED | COMPLETED | DISPUTED | CANCELLED`)
-  - `handed_over_at`, `returned_at`, `completed_at`
-
-### Handover, Return, Delivery & Evidence
+  - `id` (UUID PK), `rental_code` (unique non-guessable **Rental ID**, e.g. `RNT-7K9P2M4X8Q`)
+  - `negotiation_id` (unique FK `rental_negotiations.id`), `accepted_offer_id` (FK `negotiation_offers.id`), `item_id` (FK `items.id`, indexed), `owner_id` (FK `users.id`, indexed), `renter_id` (FK `users.id`, indexed)
+  - Immutable snapshot: `item_title_snapshot`, `item_category_snapshot`, `currency`, `start_at`, `end_at`, `agreed_daily_rate_paise`, `agreed_total_rental_paise`, `agreed_deposit_paise`, `agreed_terms_note`
+  - Independent modes: `pickup_mode` (`SELF | DELIVERY`), `return_mode` (`SELF | DELIVERY`)
+  - `status` (`CONFIRMED | PICKUP_PENDING | ACTIVE | RETURN_PENDING | RETURNED | COMPLETED | DISPUTED | CANCELLED`), `confirmed_at`, `pickup_verified_at`, `return_verified_at`, `cancelled_at`, `cancelled_by_user_id`, `cancellation_reason`
+- **`rental_passes`**
+  - `id` (UUID PK), `rental_id` (unique FK `rentals.id`), `pass_token_hash` (unique SHA-256 hash), `pass_nonce`, `expires_at`, `revoked_at`, `revoked_reason`, `last_verified_at`
 - **`rental_otps`**
-  - `id` (UUID PK), `rental_id` (FK `rentals.id`), `purpose` (`HANDOVER | RETURN`), `otp_hash`, `expires_at`, `verified_at`, `verified_by_user_id` (FK `users.id`, nullable), `attempt_count`
+  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `purpose` (`PICKUP | RETURN`), `otp_hash` (HMAC-SHA256), `otp_salt`, `issued_by_user_id`, `expires_at`, `attempt_count`, `max_attempts`, `last_attempt_at`, `cooldown_until`, `verified_at`, `verified_by_user_id`, `invalidated_at`
+- **`rental_events`**
+  - `id` (UUID PK), `rental_id` (FK `rentals.id`, indexed), `actor_id` (nullable FK `users.id`), `event_type`, `from_status`, `to_status`, `metadata_json`
 - **`delivery_legs`**
   - `id` (UUID PK), `rental_id` (FK `rentals.id`), `leg_type` (`PICKUP | RETURN`), `partner_id` (FK `users.id`, nullable)
   - `status` (`REQUESTED | ASSIGNED | EN_ROUTE | COMPLETED | FAILED | CANCELLED`)

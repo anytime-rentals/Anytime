@@ -56,16 +56,22 @@
 - `POST /api/v1/items/{item_id}/media` & `DELETE /api/v1/items/{item_id}/media/{media_id}` — Attach or remove item media metadata.
 - `POST /api/v1/items/{item_id}/availability-blocks` & `DELETE /api/v1/items/{item_id}/availability-blocks/{block_id}` — Add non-overlapping `OWNER_BLOCK` windows or remove owner blocks.
 
-### M3 — Negotiations, Rental ID, Rental Pass & OTP Lifecycle
-- `POST /api/v1/negotiations` — Renter initiates negotiation with proposed dates & independent `pickup_mode` / `return_mode`.
-- `POST /api/v1/negotiations/{id}/messages` — Counter-offer or message inside negotiation thread.
-- `POST /api/v1/negotiations/{id}/accept` — Owner/Renter accepts final terms -> creates confirmed `Rental` with unique `rental_code` (Rental ID) and `rental_pass_token` (Rental Pass).
-- `GET /api/v1/rentals` — List user's rentals (filterable by `role=owner|renter` and `status`).
-- `GET /api/v1/rentals/{rental_id}` — Detailed rental view + Rental Pass + fulfillment legs.
-- `POST /api/v1/rentals/{rental_id}/handover/otp` — Generate/issue handover OTP.
-- `POST /api/v1/rentals/{rental_id}/handover/verify` — Verify handover OTP (requires `PRE_HANDOVER` condition evidence).
-- `POST /api/v1/rentals/{rental_id}/return/otp` — Generate/issue return OTP.
-- `POST /api/v1/rentals/{rental_id}/return/verify` — Verify return OTP (requires `POST_RETURN` condition evidence) & transition to `RETURNED`/`COMPLETED`.
+### M3 — Negotiations, Rental ID, Rental Pass & Self-Fulfillment OTP Lifecycle (Implemented)
+- `POST /api/v1/negotiations` — Renter creates rental request + initial immutable offer (`Offer #1`) with independent `pickup_mode` / `return_mode`.
+- `GET /api/v1/negotiations?direction=all|incoming|outgoing` — List participant-scoped negotiations (auto-expires elapsed pending requests).
+- `GET /api/v1/negotiations/{negotiation_id}` — Detailed negotiation state, immutable offer history, and messages (participant-only).
+- `POST /api/v1/negotiations/{negotiation_id}/messages` — Append message to active negotiation thread.
+- `POST /api/v1/negotiations/{negotiation_id}/counter-offer` — Counterparty submits new immutable offer (`SUPERSEDED` prior offer, `NEGOTIATING`).
+- `POST /api/v1/negotiations/{negotiation_id}/reject` & `POST /api/v1/negotiations/{negotiation_id}/cancel` — Reject or cancel open negotiation.
+- `POST /api/v1/negotiations/{negotiation_id}/accept` — Counterparty accepts pending offer -> atomic transaction with `SELECT FOR UPDATE` lock creates confirmed `Rental` (unique `rental_code`), `RentalPass`, `CONFIRMED_RENTAL` availability block, and `RentalEvent`s.
+- `GET /api/v1/rentals?role=all|owner|renter&status=...` — List participant rentals.
+- `GET /api/v1/rentals/{rental_id}` & `GET /api/v1/rentals/{rental_id}/events` — Confirmed rental snapshot, pass status summary, and lifecycle audit events.
+- `GET /api/v1/rentals/{rental_id}/pass`, `POST /pass/verify`, `POST /pass/revoke`, `POST /pass/rotate` — Participant-only Rental Pass access, constant-time verification, revocation, and rotation.
+- `POST /api/v1/rentals/{rental_id}/cancel` — Cancel unfulfilled rental (`CONFIRMED` / `PICKUP_PENDING`), release `CONFIRMED_RENTAL` availability block, and revoke pass/OTPs.
+- `POST /api/v1/rentals/{rental_id}/pickup/initiate` — Owner initiates `SELF` pickup (validates active Rental Pass, issues hashed 6-digit OTP, `CONFIRMED -> PICKUP_PENDING`).
+- `POST /api/v1/rentals/{rental_id}/pickup/verify` — Renter verifies pickup OTP + Rental Pass (`PICKUP_PENDING -> ACTIVE`).
+- `POST /api/v1/rentals/{rental_id}/return/initiate` — Renter initiates `SELF` return (validates Rental Pass, issues hashed return OTP, `ACTIVE -> RETURN_PENDING`).
+- `POST /api/v1/rentals/{rental_id}/return/verify` — Owner verifies return OTP + Rental Pass (`RETURN_PENDING -> RETURNED`).
 
 ### M4 — Optional Delivery Partner Operations
 - `GET /api/v1/delivery/legs/available` — Open `PICKUP` or `RETURN` delivery legs for approved partners.

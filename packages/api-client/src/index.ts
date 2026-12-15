@@ -5,6 +5,8 @@ import type {
   AuthResponse,
   AvailabilityBlock,
   AvailabilityBlockCreateRequest,
+  ConfirmNegotiationResponse,
+  CounterOfferCreate,
   DeliveryApprovalStatus,
   DeliveryPartnerProfile,
   HealthResponse,
@@ -18,7 +20,15 @@ import type {
   MembershipPlanUpdateRequest,
   MembershipRoleScope,
   MyMembershipsResponse,
+  NegotiationMessage,
+  NegotiationSummary,
   RegisterRequest,
+  RentalAgreement,
+  RentalOtpInitiateResponse,
+  RentalPassTokenResponse,
+  RentalPassVerifyResponse,
+  RentalRequestCreate,
+  RentalStatus,
   SwitchRoleResponse,
   UpdateDeliveryPartnerProfileRequest,
   UpdateProfileRequest,
@@ -329,6 +339,193 @@ export class AnytimeApiClient {
       `/items/${itemId}/availability-blocks/${blockId}`,
       { method: "DELETE" },
     );
+  }
+
+  createRentalRequest(
+    payload: RentalRequestCreate,
+  ): Promise<NegotiationSummary> {
+    return this.request<NegotiationSummary>("/negotiations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listNegotiations(
+    direction: "all" | "incoming" | "outgoing" = "all",
+  ): Promise<NegotiationSummary[]> {
+    return this.request<NegotiationSummary[]>(
+      `/negotiations?direction=${direction}`,
+      { method: "GET" },
+    );
+  }
+
+  getNegotiation(negotiationId: string): Promise<NegotiationSummary> {
+    return this.request<NegotiationSummary>(`/negotiations/${negotiationId}`, {
+      method: "GET",
+    });
+  }
+
+  sendNegotiationMessage(
+    negotiationId: string,
+    messageText: string,
+  ): Promise<NegotiationMessage> {
+    return this.request<NegotiationMessage>(
+      `/negotiations/${negotiationId}/messages`,
+      {
+        method: "POST",
+        body: JSON.stringify({ message_text: messageText }),
+      },
+    );
+  }
+
+  counterOffer(
+    negotiationId: string,
+    payload: CounterOfferCreate,
+  ): Promise<NegotiationSummary> {
+    return this.request<NegotiationSummary>(
+      `/negotiations/${negotiationId}/counter-offer`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  rejectNegotiation(
+    negotiationId: string,
+    reason?: string,
+  ): Promise<NegotiationSummary> {
+    return this.request<NegotiationSummary>(
+      `/negotiations/${negotiationId}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      },
+    );
+  }
+
+  cancelNegotiation(negotiationId: string): Promise<NegotiationSummary> {
+    return this.request<NegotiationSummary>(
+      `/negotiations/${negotiationId}/cancel`,
+      { method: "POST" },
+    );
+  }
+
+  acceptNegotiation(
+    negotiationId: string,
+  ): Promise<ConfirmNegotiationResponse> {
+    return this.request<ConfirmNegotiationResponse>(
+      `/negotiations/${negotiationId}/accept`,
+      { method: "POST" },
+    );
+  }
+
+  listRentals(
+    role: "all" | "owner" | "renter" = "all",
+    status?: RentalStatus,
+  ): Promise<RentalAgreement[]> {
+    const query = new URLSearchParams({ role });
+    if (status) query.set("status", status);
+    return this.request<RentalAgreement[]>(`/rentals?${query.toString()}`, {
+      method: "GET",
+    });
+  }
+
+  getRental(rentalId: string): Promise<RentalAgreement> {
+    return this.request<RentalAgreement>(`/rentals/${rentalId}`, {
+      method: "GET",
+    });
+  }
+
+  getRentalPass(rentalId: string): Promise<RentalPassTokenResponse> {
+    return this.request<RentalPassTokenResponse>(`/rentals/${rentalId}/pass`, {
+      method: "GET",
+    });
+  }
+
+  verifyRentalPass(
+    rentalId: string,
+    rentalPassToken: string,
+  ): Promise<RentalPassVerifyResponse> {
+    return this.request<RentalPassVerifyResponse>(
+      `/rentals/${rentalId}/pass/verify`,
+      {
+        method: "POST",
+        body: JSON.stringify({ rental_pass_token: rentalPassToken }),
+      },
+    );
+  }
+
+  revokeRentalPass(
+    rentalId: string,
+    reason?: string,
+  ): Promise<RentalAgreement> {
+    return this.request<RentalAgreement>(`/rentals/${rentalId}/pass/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  rotateRentalPass(rentalId: string): Promise<RentalPassTokenResponse> {
+    return this.request<RentalPassTokenResponse>(
+      `/rentals/${rentalId}/pass/rotate`,
+      { method: "POST" },
+    );
+  }
+
+  cancelRental(rentalId: string, reason?: string): Promise<RentalAgreement> {
+    return this.request<RentalAgreement>(`/rentals/${rentalId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  initiatePickup(
+    rentalId: string,
+    rentalPassToken: string,
+  ): Promise<RentalOtpInitiateResponse> {
+    return this.request<RentalOtpInitiateResponse>(
+      `/rentals/${rentalId}/pickup/initiate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ rental_pass_token: rentalPassToken }),
+      },
+    );
+  }
+
+  verifyPickup(
+    rentalId: string,
+    otp: string,
+    rentalPassToken: string,
+  ): Promise<RentalAgreement> {
+    return this.request<RentalAgreement>(`/rentals/${rentalId}/pickup/verify`, {
+      method: "POST",
+      body: JSON.stringify({ otp, rental_pass_token: rentalPassToken }),
+    });
+  }
+
+  initiateReturn(
+    rentalId: string,
+    rentalPassToken: string,
+  ): Promise<RentalOtpInitiateResponse> {
+    return this.request<RentalOtpInitiateResponse>(
+      `/rentals/${rentalId}/return/initiate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ rental_pass_token: rentalPassToken }),
+      },
+    );
+  }
+
+  verifyReturn(
+    rentalId: string,
+    otp: string,
+    rentalPassToken: string,
+  ): Promise<RentalAgreement> {
+    return this.request<RentalAgreement>(`/rentals/${rentalId}/return/verify`, {
+      method: "POST",
+      body: JSON.stringify({ otp, rental_pass_token: rentalPassToken }),
+    });
   }
 }
 

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 14
     otp_expiry_seconds: int = 300
     otp_length: int = 6
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 30
+    expose_dev_otp: bool = False
+    negotiation_expiry_hours: int = 48
 
     @field_validator("cors_origins", mode="before")
     @classmethod

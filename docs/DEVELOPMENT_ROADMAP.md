@@ -22,11 +22,11 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Enforce rental-only pricing and permanent `allows_self_pickup` / `allows_self_return` rules.
 - Implement geo/city discovery search & owner listing management in `apps/web`.
 
-## M3: Negotiation, Rental ID, Rental Pass & Self-Fulfillment Lifecycle
-- Implement `rental_negotiations`, `negotiation_messages`, `rentals`, `rental_otps` models + migration.
-- Build negotiation & counter-offer flow leading to unique **Rental ID** and **Rental Pass** issuance.
-- Support independent `pickup_mode` and `return_mode` selection (`SELF` or `DELIVERY`).
-- Implement OTP generation & verification for handover and return.
+## M3: Negotiation, Rental ID, Rental Pass & Self-Fulfillment Lifecycle (Complete)
+- Implemented `rental_negotiations`, `negotiation_offers`, `negotiation_messages`, `rentals`, `rental_passes`, `rental_otps`, and `rental_events` models + migration `20261215_0003`.
+- Built immutable negotiation & counter-offer flow with expiry handling and atomic confirmation (`SELECT ... FOR UPDATE` availability locking + unique **Rental ID** and **Rental Pass** issuance).
+- Supported all four independent `pickup_mode` and `return_mode` combinations (`SELF` / `DELIVERY`) with complete `SELF` pickup and `SELF` return OTP workflows.
+- Integrated Negotiations, Rental Pass, and Self-Fulfillment OTP workflows in `apps/web`.
 
 ## M4: Optional Delivery Partner Legs & Partner App
 - Implement `delivery_legs` model + migration and partner dispatch APIs.

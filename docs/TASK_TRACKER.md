@@ -1,11 +1,11 @@
 # TASK TRACKER — ANYTIME
 
 Last Updated: 2026-12-15  
-Current Milestone: **M2 — Rental-Only Catalog, Availability & Nearby Discovery (Completed)**
+Current Milestone: **M3 — Negotiation, Rental ID, Rental Pass & Self-Fulfillment Lifecycle (Completed)**
 
 ---
 
-## Completed Tasks (M0–M2)
+## Completed Tasks (M0–M3)
 
 | ID | Task | Area | Notes |
 | --- | --- | --- | --- |
@@ -24,15 +24,15 @@ Current Milestone: **M2 — Rental-Only Catalog, Availability & Nearby Discovery
 | M1-04 | Shared `AuthProvider`, `ProtectedAuthShell`, and auth flows across `web`, `delivery`, `admin` | Packages / Frontend | Login, registration, protected routes, role switch, logout |
 | M2-01 | Rental-only `items`, `item_media`, `item_availability_blocks` models, Alembic `20261215_0002`, & APIs | Backend / DB | Enforces self-fulfillment invariants, geo search, availability overlap & DB plan listing limits |
 | M2-02 | Nearby discovery, owner listing creation, pause/activate & date blocking UI in `apps/web` | Packages / Frontend | Wired via `@anytime/shared-types` and `@anytime/api-client` |
+| M3-01 | Immutable negotiation offers/messages, atomic rental confirmation, Rental ID, Rental Pass & availability locking | Backend / DB | Alembic `20261215_0003` + PostgreSQL `SELECT FOR UPDATE` concurrency verified |
+| M3-02 | Independent pickup/return modes, hashed OTP pickup/return lifecycle, lifecycle events & `apps/web` UI | Backend / Frontend | `NegotiationsPanel`, `RentalsPanel`, `DiscoveryPanel` request form |
 
 ---
 
-## Pending Tasks (M3–M6)
+## Pending Tasks (M4–M6)
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M3-01 | Negotiation, `rentals` (Rental ID + Rental Pass), and `rental_otps` | M3 | Pending |
-| M3-02 | Independent pickup/return mode selection & self-handover/return UI | M3 | Pending |
 | M4-01 | Optional `delivery_legs` APIs & `apps/delivery` partner console | M4 | Pending |
 | M5-01 | `condition_evidence`, `reviews`, and `disputes` workflows | M5 | Pending |
 | M6-01 | `apps/admin` governance UI & E2E verification | M6 | Pending |
@@ -41,6 +41,7 @@ Current Milestone: **M2 — Rental-Only Catalog, Availability & Nearby Discovery
 
 ## Blocked / Open Decisions
 
-- None in M2.
-- Verified `alembic upgrade head` (`20261215_0002`) against live PostgreSQL 16 (`anytime-postgres` on port `5433`).
-- Live payment gateway integration for paid membership tiers remains deferred per roadmap.
+- None in M3.
+- Verified `alembic upgrade head` (`20261215_0003`) and concurrent `SELECT ... FOR UPDATE` integration test against live PostgreSQL 16 (`anytime-postgres` on port `5433`).
+- `DELIVERY` pickup/return modes are persisted and validated on negotiations/rentals; partner dispatch execution is deferred to M4.
+- Outbound OTP delivery (SMS/email/push) uses a controlled dev-only `EXPOSE_DEV_OTP` gate (default `false`); production notification provider integration remains deferred.

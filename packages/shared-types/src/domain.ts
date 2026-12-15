@@ -14,16 +14,43 @@ export type DeliveryApprovalStatus = "PENDING" | "APPROVED" | "SUSPENDED";
 export type FulfillmentMode = "SELF" | "DELIVERY";
 
 export type RentalStatus =
-  | "NEGOTIATING"
   | "CONFIRMED"
   | "PICKUP_PENDING"
-  | "HANDED_OVER"
   | "ACTIVE"
   | "RETURN_PENDING"
   | "RETURNED"
   | "COMPLETED"
   | "DISPUTED"
   | "CANCELLED";
+
+export type NegotiationStatus =
+  | "REQUESTED"
+  | "NEGOTIATING"
+  | "ACCEPTED"
+  | "REJECTED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export type OfferStatus =
+  | "PENDING"
+  | "SUPERSEDED"
+  | "ACCEPTED"
+  | "REJECTED"
+  | "EXPIRED";
+
+export type RentalOtpPurpose = "PICKUP" | "RETURN";
+
+export type RentalEventType =
+  | "RENTAL_CONFIRMED"
+  | "PASS_ISSUED"
+  | "PASS_VERIFIED"
+  | "PASS_REVOKED"
+  | "PASS_ROTATED"
+  | "PICKUP_INITIATED"
+  | "PICKUP_VERIFIED"
+  | "RETURN_INITIATED"
+  | "RETURN_VERIFIED"
+  | "RENTAL_CANCELLED";
 
 export type DeliveryLegType = "PICKUP" | "RETURN";
 
@@ -315,6 +342,152 @@ export interface AvailabilityBlockCreateRequest {
   starts_at: string;
   ends_at: string;
   notes?: string;
+}
+
+export interface RentalRequestCreate {
+  item_id: string;
+  start_at: string;
+  end_at: string;
+  proposed_daily_rate_paise?: number;
+  proposed_deposit_paise?: number;
+  pickup_mode: FulfillmentMode;
+  return_mode: FulfillmentMode;
+  terms_note?: string;
+  initial_message?: string;
+}
+
+export interface CounterOfferCreate {
+  start_at?: string;
+  end_at?: string;
+  daily_rate_paise: number;
+  security_deposit_paise: number;
+  pickup_mode: FulfillmentMode;
+  return_mode: FulfillmentMode;
+  terms_note?: string;
+  message_text?: string;
+}
+
+export interface NegotiationOffer {
+  id: string;
+  negotiation_id: string;
+  offered_by_user_id: string;
+  offer_number: number;
+  start_at: string;
+  end_at: string;
+  daily_rate_paise: number;
+  total_rental_paise: number;
+  security_deposit_paise: number;
+  pickup_mode: FulfillmentMode;
+  return_mode: FulfillmentMode;
+  terms_note?: string | null;
+  status: OfferStatus;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface NegotiationMessage {
+  id: string;
+  negotiation_id: string;
+  sender_id: string;
+  offer_id?: string | null;
+  message_text: string;
+  created_at: string;
+}
+
+export interface NegotiationSummary {
+  id: string;
+  item_id: string;
+  item_title: string;
+  owner_id: string;
+  owner_name: string;
+  renter_id: string;
+  renter_name: string;
+  status: NegotiationStatus;
+  current_offer_id?: string | null;
+  confirmed_rental_id?: string | null;
+  expires_at: string;
+  accepted_at?: string | null;
+  offers: NegotiationOffer[];
+  messages: NegotiationMessage[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RentalEvent {
+  id: string;
+  rental_id: string;
+  actor_id?: string | null;
+  event_type: RentalEventType;
+  from_status?: RentalStatus | null;
+  to_status?: RentalStatus | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RentalPassStatusSummary {
+  is_active: boolean;
+  expires_at: string;
+  revoked_at?: string | null;
+  last_verified_at?: string | null;
+}
+
+export interface RentalPassTokenResponse {
+  rental_id: string;
+  rental_code: string;
+  rental_pass_token: string;
+  status: RentalStatus;
+  expires_at: string;
+  revoked_at?: string | null;
+}
+
+export interface RentalPassVerifyResponse {
+  valid: boolean;
+  rental_id: string;
+  rental_code: string;
+  status: RentalStatus;
+  verified_at: string;
+}
+
+export interface RentalAgreement {
+  id: string;
+  rental_code: string;
+  negotiation_id: string;
+  item_id: string;
+  owner_id: string;
+  owner_name: string;
+  renter_id: string;
+  renter_name: string;
+  item_title_snapshot: string;
+  item_category_snapshot: string;
+  currency: string;
+  start_at: string;
+  end_at: string;
+  agreed_daily_rate_paise: number;
+  agreed_total_rental_paise: number;
+  agreed_deposit_paise: number;
+  agreed_terms_note?: string | null;
+  pickup_mode: FulfillmentMode;
+  return_mode: FulfillmentMode;
+  status: RentalStatus;
+  confirmed_at: string;
+  pickup_verified_at?: string | null;
+  return_verified_at?: string | null;
+  cancelled_at?: string | null;
+  cancellation_reason?: string | null;
+  rental_pass_summary?: RentalPassStatusSummary | null;
+  events: RentalEvent[];
+}
+
+export interface ConfirmNegotiationResponse {
+  rental: RentalAgreement;
+  rental_pass_token: string;
+}
+
+export interface RentalOtpInitiateResponse {
+  rental: RentalAgreement;
+  purpose: RentalOtpPurpose;
+  expires_at: string;
+  dev_otp?: string | null;
 }
 
 export interface RentalPassSummary {
