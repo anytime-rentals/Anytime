@@ -41,6 +41,7 @@ import type {
   ItemCreateRequest,
   ItemDiscoveryParams,
   ItemDiscoveryResponse,
+  ItemMedia,
   ItemMediaType,
   ItemSummary,
   ItemUpdateRequest,
@@ -529,6 +530,27 @@ export class AnytimeApiClient {
     return this.request<ItemSummary>(`/items/${itemId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    });
+  }
+
+  addItemMedia(
+    itemId: string,
+    payload: {
+      media_url: string;
+      object_key?: string;
+      media_type?: ItemMediaType;
+      sort_order?: number;
+    },
+  ): Promise<ItemMedia> {
+    return this.request<ItemMedia>(`/items/${itemId}/media`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteItemMedia(itemId: string, mediaId: string): Promise<void> {
+    return this.request<void>(`/items/${itemId}/media/${mediaId}`, {
+      method: "DELETE",
     });
   }
 

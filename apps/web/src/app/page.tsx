@@ -1,23 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Alert,
   Badge,
   Button,
+  CalendarIcon,
   Card,
+  CheckCircleIcon,
   Input,
+  MessageSquareIcon,
+  PackageIcon,
   ProtectedAuthShell,
+  SearchIcon,
+  ShieldCheckIcon,
+  StatCard,
+  UserIcon,
   useAuth,
 } from "@anytime/design-system";
-import type {
-  MembershipPlan,
-  MyMembershipsResponse,
-} from "@anytime/shared-types";
-import { DiscoveryPanel } from "@/components/DiscoveryPanel";
-import { NegotiationsPanel } from "@/components/NegotiationsPanel";
-import { OwnerListingsPanel } from "@/components/OwnerListingsPanel";
-import { RentalsPanel } from "@/components/RentalsPanel";
+import type { MembershipPlan, UserMembership } from "@anytime/shared-types";
+import { DiscoveryPanel } from "../components/DiscoveryPanel";
+import { NegotiationsPanel } from "../components/NegotiationsPanel";
+import { OwnerListingsPanel } from "../components/OwnerListingsPanel";
+import { RentalsPanel } from "../components/RentalsPanel";
 
 type WebTab =
   | "DISCOVERY"
@@ -30,8 +35,8 @@ type WebTab =
 export default function WebWorkspacePage() {
   return (
     <ProtectedAuthShell
-      appName="Owner & Renter"
-      roleLabel="Marketplace"
+      appName="Owner & Renter Marketplace"
+      roleLabel="Unified Account"
       allowedRoles={["OWNER", "RENTER"]}
       allowRegistration
       registrationType="STANDARD"
@@ -48,7 +53,6 @@ function WebDashboard() {
     user?.active_role === "OWNER" ? "MY_LISTINGS" : "DISCOVERY",
   );
   const [focusedRentalId, setFocusedRentalId] = useState<string | null>(null);
-
   const [fullName, setFullName] = useState(user?.profile.full_name ?? "");
   const [city, setCity] = useState(user?.profile.city ?? "");
   const [neighborhood, setNeighborhood] = useState(
@@ -57,67 +61,44 @@ function WebDashboard() {
   const [bio, setBio] = useState(user?.profile.bio ?? "");
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [savingProfile, setSavingProfile] = useState(false);
 
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
-  const [memberships, setMemberships] = useState<MyMembershipsResponse | null>(
-    null,
-  );
-  const [membershipLoading, setMembershipLoading] = useState(false);
+  const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipNotice, setMembershipNotice] = useState<string | null>(null);
   const [membershipError, setMembershipError] = useState<string | null>(null);
+  const [loadingMemberships, setLoadingMemberships] = useState(true);
 
   useEffect(() => {
-    if (!user) return;
-    setFullName(user.profile.full_name);
-    setCity(user.profile.city ?? "");
-    setNeighborhood(user.profile.neighborhood ?? "");
-    setBio(user.profile.bio ?? "");
+    setFullName(user?.profile.full_name ?? "");
+    setCity(user?.profile.city ?? "");
+    setNeighborhood(user?.profile.neighborhood ?? "");
+    setBio(user?.profile.bio ?? "");
   }, [user]);
 
-  useEffect(() => {
-    if (!user) return;
-    setTab((prev) => {
-      if (prev === "DISCOVERY" && user.active_role === "OWNER") {
-        return "MY_LISTINGS";
-      }
-      if (prev === "MY_LISTINGS" && user.active_role === "RENTER") {
-        return "DISCOVERY";
-      }
-      return prev;
-    });
-  }, [user?.active_role, user]);
-
   const loadMembershipData = useCallback(async () => {
-    setMembershipLoading(true);
-    setMembershipError(null);
+    setLoadingMemberships(true);
     try {
-      const [allPlans, mySubs] = await Promise.all([
+      const [planList, myRes] = await Promise.all([
         client.getMembershipPlans(),
         client.getMyMemberships(),
       ]);
-      setPlans(allPlans);
-      setMemberships(mySubs);
+      setPlans(planList);
+      setMemberships(myRes.subscriptions);
     } catch (err) {
       setMembershipError(
         err instanceof Error ? err.message : "Failed to load memberships.",
       );
     } finally {
-      setMembershipLoading(false);
+      setLoadingMemberships(false);
     }
   }, [client]);
 
   useEffect(() => {
-    if (tab === "MEMBERSHIPS") {
-      void loadMembershipData();
-    }
-  }, [tab, loadMembershipData]);
+    void loadMembershipData();
+  }, [loadMembershipData]);
 
-  if (!user) return null;
-
-  async function handleSaveProfile(event: FormEvent) {
-    event.preventDefault();
-    setSavingProfile(true);
+  async function handleSaveProfile(e: FormEvent) {
+    e.preventDefault();
     setProfileNotice(null);
     setProfileError(null);
     try {
@@ -127,13 +108,11 @@ function WebDashboard() {
         neighborhood: neighborhood || undefined,
         bio: bio || undefined,
       });
-      setProfileNotice("Shared profile updated.");
+      setProfileNotice("Shared account profile updated across Owner & Renter.");
     } catch (err) {
       setProfileError(
-        err instanceof Error ? err.message : "Failed to update profile.",
+        err instanceof Error ? err.message : "Could not save profile.",
       );
-    } finally {
-      setSavingProfile(false);
     }
   }
 
@@ -141,63 +120,132 @@ function WebDashboard() {
     setMembershipNotice(null);
     setMembershipError(null);
     try {
-      const activated = await client.subscribePlan(planId);
-      setMembershipNotice(
-        `Activated ${activated.plan.name} (${activated.role_scope}).`,
-      );
+      await client.subscribePlan(planId);
+      setMembershipNotice("Membership activated for your unified account.");
       await loadMembershipData();
     } catch (err) {
       setMembershipError(
-        err instanceof Error ? err.message : "Failed to activate plan.",
+        err instanceof Error ? err.message : "Could not subscribe to plan.",
       );
     }
   }
 
+  async function handleCancelMembership(membershipId: string) {
+    setMembershipNotice(null);
+    setMembershipError(null);
+    try {
+      await client.cancelMembership(membershipId);
+      setMembershipNotice("Membership cancelled.");
+      await loadMembershipData();
+    } catch (err) {
+      setMembershipError(
+        err instanceof Error ? err.message : "Could not cancel membership.",
+      );
+    }
+  }
+
+  if (!user) return null;
+
+  const isOwnerActive = user.active_role === "OWNER";
+
+  const navItems: Array<{
+    key: WebTab;
+    label: string;
+    icon: ReactNode;
+  }> = [
+    {
+      key: "DISCOVERY",
+      label: "Explore Rentals",
+      icon: <SearchIcon size={15} />,
+    },
+    ...(isOwnerActive
+      ? [
+          {
+            key: "MY_LISTINGS" as WebTab,
+            label: "My Listings",
+            icon: <PackageIcon size={15} />,
+          },
+        ]
+      : []),
+    {
+      key: "NEGOTIATIONS",
+      label: "Negotiations",
+      icon: <MessageSquareIcon size={15} />,
+    },
+    {
+      key: "RENTALS",
+      label: "Rentals & Handovers",
+      icon: <CalendarIcon size={15} />,
+    },
+    {
+      key: "MEMBERSHIPS",
+      label: "Plans",
+      icon: <ShieldCheckIcon size={15} />,
+    },
+    {
+      key: "PROFILE",
+      label: "Account",
+      icon: <UserIcon size={15} />,
+    },
+  ];
+
+  const activeOwnerPlan = memberships.find(
+    (m) => m.status === "ACTIVE" && m.plan.role_scope === "OWNER",
+  );
+  const activeRenterPlan = memberships.find(
+    (m) => m.status === "ACTIVE" && m.plan.role_scope === "RENTER",
+  );
+
   return (
     <div className="space-y-6">
-      <nav className="flex flex-wrap items-center gap-2 border-b border-[#DCE1E5] pb-4">
-        <Button
-          variant={tab === "DISCOVERY" ? "primary" : "outline"}
-          onClick={() => setTab("DISCOVERY")}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#DCE1E5] bg-white p-3 shadow-card sm:flex-row sm:items-center sm:justify-between">
+        <nav
+          aria-label="Workspace Navigation"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0"
         >
-          Explore Rentals
-        </Button>
-        <Button
-          variant={tab === "MY_LISTINGS" ? "primary" : "outline"}
-          onClick={() => setTab("MY_LISTINGS")}
-        >
-          My Listings (Owner)
-        </Button>
-        <Button
-          variant={tab === "NEGOTIATIONS" ? "primary" : "outline"}
-          onClick={() => setTab("NEGOTIATIONS")}
-        >
-          Negotiations
-        </Button>
-        <Button
-          variant={tab === "RENTALS" ? "primary" : "outline"}
-          onClick={() => setTab("RENTALS")}
-        >
-          Rentals & Pass
-        </Button>
-        <Button
-          variant={tab === "PROFILE" ? "primary" : "outline"}
-          onClick={() => setTab("PROFILE")}
-        >
-          Account Profile
-        </Button>
-        <Button
-          variant={tab === "MEMBERSHIPS" ? "primary" : "outline"}
-          onClick={() => setTab("MEMBERSHIPS")}
-        >
-          Membership Plans
-        </Button>
-      </nav>
+          {navItems.map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                  active
+                    ? "bg-[#172B40] text-white shadow-xs"
+                    : "text-[#34495E] hover:bg-[#F2F4F5] hover:text-[#172B40]"
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#F2F4F5] pt-2 text-xs sm:border-t-0 sm:pt-0">
+          <Badge tone={isOwnerActive ? "primary" : "accent"}>
+            Mode: {user.active_role}
+          </Badge>
+          {activeOwnerPlan && isOwnerActive && (
+            <Badge tone="success">{activeOwnerPlan.plan.name}</Badge>
+          )}
+          {activeRenterPlan && !isOwnerActive && (
+            <Badge tone="success">{activeRenterPlan.plan.name}</Badge>
+          )}
+        </div>
+      </div>
 
       {tab === "DISCOVERY" && (
-        <DiscoveryPanel onRequestCreated={() => setTab("NEGOTIATIONS")} />
+        <DiscoveryPanel
+          onRequestCreated={() => {
+            setTab("NEGOTIATIONS");
+          }}
+        />
       )}
-      {tab === "MY_LISTINGS" && <OwnerListingsPanel />}
+
+      {tab === "MY_LISTINGS" && isOwnerActive && <OwnerListingsPanel />}
+
       {tab === "NEGOTIATIONS" && (
         <NegotiationsPanel
           onRentalConfirmed={(rentalId) => {
@@ -206,107 +254,209 @@ function WebDashboard() {
           }}
         />
       )}
-      {tab === "RENTALS" && (
-        <RentalsPanel initialRentalId={focusedRentalId} />
-      )}
+
+      {tab === "RENTALS" && <RentalsPanel initialRentalId={focusedRentalId} />}
 
       {tab === "PROFILE" && (
-        <Card
-          title="Shared Account Profile"
-          subtitle="Updates apply across both Owner and Renter modes"
-        >
-          {profileNotice && (
-            <Alert tone="success" className="mb-4">
-              {profileNotice}
-            </Alert>
-          )}
-          {profileError && (
-            <Alert tone="error" className="mb-4">
-              {profileError}
-            </Alert>
-          )}
-          <form onSubmit={handleSaveProfile} className="grid gap-4 md:grid-cols-2">
-            <Input
-              label="Full Name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <Card
+              title="Unified Account Profile"
+              subtitle="One identity seamlessly backs both your Owner and Renter roles"
+            >
+              {profileNotice && (
+                <Alert tone="success" className="mb-4">
+                  {profileNotice}
+                </Alert>
+              )}
+              {profileError && (
+                <Alert tone="error" className="mb-4">
+                  {profileError}
+                </Alert>
+              )}
+              <form onSubmit={handleSaveProfile} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Full Name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Primary City"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Bengaluru"
+                  />
+                  <Input
+                    label="Neighborhood"
+                    value={neighborhood}
+                    onChange={(e) => setNeighborhood(e.target.value)}
+                    placeholder="Indiranagar"
+                  />
+                  <Input label="Bio" value={bio} onChange={(e) => setBio(e.target.value)} />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" variant="primary">
+                    Save Unified Profile
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+
+          <div className="space-y-4">
+            <StatCard
+              label="Account Roles"
+              value={user.roles.join(" + ")}
+              hint={`Currently viewing as ${user.active_role}`}
+              tone="primary"
+              icon={<UserIcon size={18} />}
             />
-            <Input
-              label="City"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-            />
-            <Input
-              label="Neighborhood"
-              value={neighborhood}
-              onChange={(e) => setNeighborhood(e.target.value)}
-            />
-            <Input
-              label="Bio"
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-            />
-            <div className="md:col-span-2">
-              <Button type="submit" variant="primary" disabled={savingProfile}>
-                {savingProfile ? "Saving..." : "Save Profile"}
-              </Button>
-            </div>
-          </form>
-        </Card>
+            <Card title="Trust & Security">
+              <div className="space-y-2.5 text-xs text-[#34495E]">
+                <div className="flex items-center justify-between">
+                  <span>Email Verification</span>
+                  <Badge tone={user.is_verified ? "success" : "neutral"}>
+                    {user.is_verified ? "Verified" : "Unverified"}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Rental-Only Safeguard</span>
+                  <Badge tone="accent">Active</Badge>
+                </div>
+                <p className="border-t border-[#F2F4F5] pt-2 leading-relaxed text-[#5C6873]">
+                  Use the header role switcher anytime to alternate between
+                  listing items (Owner) and booking nearby rentals (Renter).
+                </p>
+              </div>
+            </Card>
+          </div>
+        </div>
       )}
 
       {tab === "MEMBERSHIPS" && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {membershipNotice && <Alert tone="success">{membershipNotice}</Alert>}
           {membershipError && <Alert tone="error">{membershipError}</Alert>}
-          {membershipLoading ? (
-            <Card title="Loading membership plans">
+
+          <Card
+            title="Active Subscriptions"
+            subtitle="Server-enforced membership plans & entitlements"
+          >
+            {loadingMemberships ? (
               <p className="text-sm text-[#5C6873]">
-                Fetching configurable plans and entitlements...
+                Loading subscription status...
               </p>
-            </Card>
-          ) : (
+            ) : memberships.filter((m) => m.status === "ACTIVE").length ===
+              0 ? (
+              <p className="text-sm text-[#5C6873]">
+                No paid memberships active yet. Choose a plan below to boost
+                entitlements.
+              </p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {memberships
+                  .filter((m) => m.status === "ACTIVE")
+                  .map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#1E7E4E]/30 bg-[#1E7E4E]/5 p-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <CheckCircleIcon
+                            size={16}
+                            className="text-[#1E7E4E]"
+                          />
+                          <p className="text-sm font-semibold text-[#172B40]">
+                            {m.plan.name}
+                          </p>
+                          <Badge tone="success">{m.plan.role_scope}</Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-[#5C6873]">
+                          {m.ends_at
+                            ? `Valid until ${new Date(m.ends_at).toLocaleDateString()}`
+                            : `Active since ${new Date(m.starts_at).toLocaleDateString()}`}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleCancelMembership(m.id)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </Card>
+
+          <Card
+            title="Configurable Membership Plans"
+            subtitle="Separate Owner and Renter benefit tiers stored directly in PostgreSQL"
+          >
             <div className="grid gap-4 md:grid-cols-3">
               {plans.map((plan) => {
-                const activeEntitlement =
-                  memberships?.entitlements_by_scope[plan.role_scope];
-                const isCurrent =
-                  activeEntitlement?.plan_code === plan.code &&
-                  activeEntitlement?.status === "ACTIVE";
+                const isActivePlan = memberships.some(
+                  (m) => m.status === "ACTIVE" && m.plan.id === plan.id,
+                );
                 return (
-                  <Card
+                  <div
                     key={plan.id}
-                    title={plan.name}
-                    subtitle={`${plan.role_scope} • ${plan.tier}`}
+                    className={`flex flex-col justify-between rounded-xl border p-5 transition ${
+                      isActivePlan
+                        ? "border-[#172B40] bg-[#F8FAFB] ring-2 ring-[#D99A36]/40"
+                        : "border-[#DCE1E5] bg-white hover:border-[#C6CDD4]"
+                    }`}
                   >
-                    <p className="text-xl font-bold text-[#172B40]">
-                      ₹{(plan.monthly_price_paise / 100).toFixed(0)}
-                      <span className="text-xs font-normal text-[#5C6873]">
-                        {" "}
-                        / {plan.billing_interval_days} days
-                      </span>
-                    </p>
-                    <p className="mt-2 text-sm text-[#34495E]">
-                      {plan.description}
-                    </p>
-                    <div className="mt-4">
-                      {isCurrent ? (
-                        <Badge tone="success">Active Plan</Badge>
-                      ) : (
-                        <Button
-                          variant="accent"
-                          onClick={() => void handleSubscribe(plan.id)}
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge
+                          tone={
+                            plan.role_scope === "OWNER" ? "primary" : "accent"
+                          }
                         >
-                          Select Plan
-                        </Button>
-                      )}
+                          {plan.role_scope}
+                        </Badge>
+                        <span className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
+                          {plan.tier}
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-bold text-[#172B40]">
+                        {plan.name}
+                      </h3>
+                      <p className="mt-1 text-2xl font-bold tracking-tight text-[#172B40]">
+                        ₹{(plan.monthly_price_paise / 100).toFixed(0)}
+                        <span className="text-xs font-normal text-[#5C6873]">
+                          {" "}
+                          / {plan.billing_interval_days}d
+                        </span>
+                      </p>
+                      <p className="mt-2 text-xs leading-relaxed text-[#5C6873]">
+                        {plan.description}
+                      </p>
                     </div>
-                  </Card>
+                    <Button
+                      variant={
+                        isActivePlan
+                          ? "outline"
+                          : plan.tier === "PRO"
+                            ? "accent"
+                            : "primary"
+                      }
+                      disabled={isActivePlan}
+                      className="mt-5 w-full"
+                      onClick={() => void handleSubscribe(plan.id)}
+                    >
+                      {isActivePlan ? "Current Active Plan" : "Select Plan"}
+                    </Button>
+                  </div>
                 );
               })}
             </div>
-          )}
+          </Card>
         </div>
       )}
     </div>

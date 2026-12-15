@@ -89,7 +89,7 @@ export function HandoverVerificationCard({
   }
 
   return (
-    <div className="rounded-md border border-[#DCE1E5] bg-white p-4">
+    <div className="rounded-xl border border-[#DCE1E5] bg-white p-4 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
@@ -141,10 +141,10 @@ export function HandoverVerificationCard({
           </p>
 
           {generatedCode && effectiveStatus === "PENDING" && !isExpired ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#D99A36]/50 bg-[#F2F4F5] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D99A36]/50 bg-[#FFFBF2] p-3.5 shadow-xs">
               <div>
                 <p className="text-xs text-[#5C6873]">Your 6-Digit Handover Code</p>
-                <p className="mt-0.5 font-mono text-2xl font-bold tracking-[0.35em] text-[#172B40]">
+                <p className="mt-1 inline-block rounded-lg border border-[#D99A36]/30 bg-white px-3 py-1 font-mono text-2xl font-bold tracking-[0.35em] text-[#172B40] shadow-xs">
                   {generatedCode}
                 </p>
               </div>

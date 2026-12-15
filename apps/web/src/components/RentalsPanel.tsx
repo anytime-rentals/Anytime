@@ -5,10 +5,19 @@ import {
   Alert,
   Badge,
   Button,
+  CalendarIcon,
   Card,
+  CardSkeletonGrid,
+  EmptyState,
   HandoverVerificationCard,
   Input,
+  KeyIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  StatusTimeline,
+  TruckIcon,
   useAuth,
+  type TimelineStep,
 } from "@anytime/design-system";
 import type {
   DeliveryJob,
@@ -283,133 +292,240 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
     );
   }
 
+  function buildRentalSteps(rental: RentalAgreement): TimelineStep[] {
+    const isCancelled =
+      rental.status === "CANCELLED" || rental.status === "DISPUTED";
+    const activeReached =
+      rental.status === "ACTIVE" ||
+      rental.status === "RETURN_PENDING" ||
+      rental.status === "RETURNED" ||
+      rental.status === "COMPLETED";
+    const returnedReached =
+      rental.status === "RETURNED" || rental.status === "COMPLETED";
+
+    return [
+      {
+        key: "confirmed",
+        label: "Confirmed",
+        caption: rental.rental_code,
+        status: "done",
+      },
+      {
+        key: "pickup",
+        label: `Pickup (${rental.pickup_mode})`,
+        caption: activeReached ? "Verified" : "Pending handover",
+        status: isCancelled
+          ? "error"
+          : activeReached
+            ? "done"
+            : "current",
+      },
+      {
+        key: "return",
+        label: `Return (${rental.return_mode})`,
+        caption: returnedReached ? "Returned" : "Upon end date",
+        status: isCancelled
+          ? "error"
+          : returnedReached
+            ? "done"
+            : activeReached
+              ? "current"
+              : "upcoming",
+      },
+    ];
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#172B40]">
+            Rentals, Handovers & Live Fulfillment
+          </h1>
+          <p className="mt-1 text-sm text-[#5C6873]">
+            Access your Digital Rental Pass, verify In-App Handover Codes,
+            track delivery legs, and upload condition evidence.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-[#DCE1E5] bg-white p-1 shadow-xs">
+            {(
+              [
+                { key: "owner", label: "As Owner" },
+                { key: "renter", label: "As Renter" },
+                { key: "all", label: "All" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setRoleFilter(opt.key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  roleFilter === opt.key
+                    ? "bg-[#172B40] text-white"
+                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <Button
-            variant={roleFilter === "owner" ? "primary" : "outline"}
-            onClick={() => setRoleFilter("owner")}
+            variant="outline"
+            size="sm"
+            onClick={() => void loadRentals()}
           >
-            As Owner
-          </Button>
-          <Button
-            variant={roleFilter === "renter" ? "primary" : "outline"}
-            onClick={() => setRoleFilter("renter")}
-          >
-            As Renter
-          </Button>
-          <Button
-            variant={roleFilter === "all" ? "primary" : "outline"}
-            onClick={() => setRoleFilter("all")}
-          >
-            All Rentals
+            <RefreshIcon size={14} /> Refresh
           </Button>
         </div>
-        <Button variant="outline" onClick={() => void loadRentals()}>
-          Refresh
-        </Button>
       </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
       {loading ? (
-        <Card title="Loading rentals">
-          <p className="text-sm text-[#5C6873]">Fetching confirmed rentals...</p>
-        </Card>
+        <CardSkeletonGrid
+          count={3}
+          columnsClass="grid gap-4 md:grid-cols-3"
+        />
       ) : rentals.length === 0 ? (
-        <Card title="No Confirmed Rentals Yet">
-          <p className="text-sm text-[#5C6873]">
-            Accept a rental request or counter-offer in Negotiations to create a
-            confirmed Rental ID and Rental Pass.
-          </p>
-        </Card>
+        <EmptyState
+          icon={<CalendarIcon size={22} />}
+          title="No Confirmed Rentals Yet"
+          description="Accept a rental request or counter-offer in Negotiations to generate an immutable Rental ID and Digital Rental Pass."
+        />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-3">
-            {rentals.map((rental) => (
+        <div className="grid items-start gap-6 lg:grid-cols-12">
+          <div className="space-y-2.5 lg:col-span-4">
+            {rentals.map((rental) => {
+              const isSelected = selected?.id === rental.id;
+              return (
+                <button
+                  key={rental.id}
+                  type="button"
+                  onClick={() => setSelectedId(rental.id)}
+                  className={`w-full rounded-xl border p-4 text-left transition ${
+                    isSelected
+                      ? "border-[#172B40] bg-white shadow-card-hover ring-2 ring-[#D99A36]/50"
+                      : "border-[#DCE1E5] bg-white shadow-card hover:border-[#C6CDD4]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#34495E]">
+                      {rental.rental_code}
+                    </span>
+                    <Badge
+                      tone={
+                        rental.status === "ACTIVE" ||
+                        rental.status === "RETURNED" ||
+                        rental.status === "COMPLETED"
+                          ? "success"
+                          : rental.status === "CANCELLED"
+                            ? "neutral"
+                            : "accent"
+                      }
+                    >
+                      {rental.status}
+                    </Badge>
+                  </div>
+                  <p className="mt-1.5 truncate text-sm font-bold text-[#172B40]">
+                    {rental.item_title_snapshot}
+                  </p>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#F2F4F5] pt-2 text-xs text-[#5C6873]">
+                    <span>
+                      ₹{(rental.agreed_total_rental_paise / 100).toFixed(0)}{" "}
+                      total
+                    </span>
+                    <span>
+                      {rental.pickup_mode} → {rental.return_mode}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {selected && (
+            <div className="space-y-5 lg:col-span-8">
               <Card
-                key={rental.id}
-                title={rental.rental_code}
-                subtitle={rental.item_title_snapshot}
-                className={
-                  selected?.id === rental.id ? "ring-2 ring-[#D99A36]" : ""
-                }
-              >
-                <div className="flex items-center justify-between gap-2">
+                title={`Rental ${selected.rental_code}`}
+                subtitle={`${selected.item_title_snapshot} • Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}
+                headerExtra={
                   <Badge
                     tone={
-                      rental.status === "ACTIVE" ||
-                      rental.status === "RETURNED"
+                      selected.status === "ACTIVE" ||
+                      selected.status === "RETURNED" ||
+                      selected.status === "COMPLETED"
                         ? "success"
-                        : rental.status === "CANCELLED"
+                        : selected.status === "CANCELLED"
                           ? "neutral"
                           : "accent"
                     }
                   >
-                    {rental.status}
+                    {selected.status}
                   </Badge>
-                  <Button
-                    variant="outline"
-                    onClick={() => setSelectedId(rental.id)}
-                  >
-                    Manage
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-
-          {selected && (
-            <div className="space-y-4 lg:col-span-2">
-              <Card
-                title={`Rental ${selected.rental_code}`}
-                subtitle={`${selected.item_title_snapshot} • Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}
+                }
               >
-                <div className="grid gap-2 text-sm text-[#252B32] sm:grid-cols-2">
-                  <p>
-                    Agreed Rate: ₹
-                    {(selected.agreed_daily_rate_paise / 100).toFixed(0)}/day
-                  </p>
-                  <p>
-                    Total Rental: ₹
-                    {(selected.agreed_total_rental_paise / 100).toFixed(0)}
-                  </p>
-                  <p>
-                    Security Deposit: ₹
-                    {(selected.agreed_deposit_paise / 100).toFixed(0)}
-                  </p>
-                  <p>Status: {selected.status}</p>
-                  <p className="sm:col-span-2 text-xs text-[#5C6873]">
-                    Window: {new Date(selected.start_at).toLocaleString()} →{" "}
-                    {new Date(selected.end_at).toLocaleString()}
-                  </p>
+                <StatusTimeline
+                  steps={buildRentalSteps(selected)}
+                  className="mb-5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5"
+                />
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      Agreed Rental
+                    </p>
+                    <p className="mt-0.5 text-lg font-bold text-[#172B40]">
+                      ₹{(selected.agreed_total_rental_paise / 100).toFixed(0)}
+                    </p>
+                    <p className="text-xs text-[#5C6873]">
+                      ₹{(selected.agreed_daily_rate_paise / 100).toFixed(0)}/day
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      Security Deposit
+                    </p>
+                    <p className="mt-0.5 text-lg font-bold text-[#172B40]">
+                      ₹{(selected.agreed_deposit_paise / 100).toFixed(0)}
+                    </p>
+                    <p className="text-xs text-[#5C6873]">
+                      Recorded in agreement
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                      Fulfillment Setup
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#172B40]">
+                      <TruckIcon size={13} /> Pickup: {selected.pickup_mode}
+                      {selected.pickup_mode === "DELIVERY"
+                        ? ` (₹${(selected.agreed_pickup_delivery_fee_paise / 100).toFixed(0)})`
+                        : ""}
+                    </p>
+                    <p className="mt-0.5 text-xs font-semibold text-[#172B40]">
+                      Return: {selected.return_mode}
+                      {selected.return_mode === "DELIVERY"
+                        ? ` (₹${(selected.agreed_return_delivery_fee_paise / 100).toFixed(0)})`
+                        : ""}
+                    </p>
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Badge tone="primary">
-                    Pickup: {selected.pickup_mode}
-                    {selected.pickup_mode === "DELIVERY"
-                      ? ` (Fee: ₹${(
-                          selected.agreed_pickup_delivery_fee_paise / 100
-                        ).toFixed(0)})`
-                      : ""}
-                  </Badge>
-                  <Badge tone="primary">
-                    Return: {selected.return_mode}
-                    {selected.return_mode === "DELIVERY"
-                      ? ` (Fee: ₹${(
-                          selected.agreed_return_delivery_fee_paise / 100
-                        ).toFixed(0)})`
-                      : ""}
-                  </Badge>
-                </div>
+
+                <p className="mt-3 flex items-center gap-1.5 text-xs text-[#5C6873]">
+                  <CalendarIcon size={13} /> Window:{" "}
+                  {new Date(selected.start_at).toLocaleString()} →{" "}
+                  {new Date(selected.end_at).toLocaleString()}
+                </p>
 
                 {(selected.status === "CONFIRMED" ||
                   selected.status === "PICKUP_PENDING") && (
-                  <div className="mt-4 border-t border-[#F2F4F5] pt-4">
+                  <div className="mt-4 flex justify-end border-t border-[#F2F4F5] pt-4">
                     <Button
                       variant="outline"
+                      size="sm"
                       disabled={acting}
                       onClick={() => void handleCancelRental()}
                     >
@@ -419,41 +535,62 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                 )}
               </Card>
 
-              <Card
-                title="Rental Pass"
-                subtitle="Cryptographically bound to your Rental ID — participant access only"
-              >
-                {passInfo ? (
-                  <div className="space-y-3">
-                    <div className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 font-mono text-xs text-[#172B40] break-all">
-                      {passInfo.rental_pass_token}
-                    </div>
-                    <p className="text-xs text-[#5C6873]">
-                      Expires: {new Date(passInfo.expires_at).toLocaleString()}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="outline"
-                        disabled={acting}
-                        onClick={() => void handleVerifyPass()}
-                      >
-                        Verify Pass
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={acting}
-                        onClick={() => void handleRotatePass()}
-                      >
-                        Rotate Pass
-                      </Button>
+              <div className="overflow-hidden rounded-xl border border-[#172B40] bg-[#172B40] text-white shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <KeyIcon size={16} className="text-[#D99A36]" />
+                    <div>
+                      <h3 className="text-sm font-bold tracking-wide">
+                        Digital Rental Pass — {selected.rental_code}
+                      </h3>
+                      <p className="text-[11px] text-white/75">
+                        Cryptographically bound to Rental ID • Participant
+                        access only
+                      </p>
                     </div>
                   </div>
-                ) : (
-                  <p className="text-sm text-[#5C6873]">
-                    {passError ?? "No active pass."}
-                  </p>
-                )}
-              </Card>
+                  <Badge tone="accent">
+                    <ShieldCheckIcon size={12} /> Verified Access
+                  </Badge>
+                </div>
+                <div className="p-5">
+                  {passInfo ? (
+                    <div className="space-y-3">
+                      <div className="rounded-lg border border-white/15 bg-black/25 p-3 font-mono text-xs text-[#F4C46D] break-all">
+                        {passInfo.rental_pass_token}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-white/75">
+                          Expires:{" "}
+                          {new Date(passInfo.expires_at).toLocaleString()}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="accent"
+                            size="sm"
+                            disabled={acting}
+                            onClick={() => void handleVerifyPass()}
+                          >
+                            Verify Pass
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={acting}
+                            onClick={() => void handleRotatePass()}
+                          >
+                            Rotate Token
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-white/80">
+                      {passError ?? "No active Rental Pass."}
+                    </p>
+                  )}
+                </div>
+              </div>
 
               <Card
                 title="Fulfillment & In-App Handover Verification"

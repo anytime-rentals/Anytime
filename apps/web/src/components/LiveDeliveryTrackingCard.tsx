@@ -218,9 +218,9 @@ export function LiveDeliveryTrackingCard({
   }
 
   return (
-    <div className="mt-3 space-y-2 rounded-md border border-[#DCE1E5] bg-white p-3">
+    <div className="mt-3 space-y-3 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[#172B40]">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#172B40]">
           Live Delivery Tracking ({job.leg_type})
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -240,6 +240,7 @@ export function LiveDeliveryTrackingCard({
           )}
           <Button
             variant="outline"
+            size="sm"
             onClick={() =>
               void client.getDeliveryJobTracking(job.id).then(setTracking)
             }

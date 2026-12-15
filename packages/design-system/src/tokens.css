@@ -1,20 +1,37 @@
 :root {
-  --anytime-primary: #172B40;
-  --anytime-secondary: #34495E;
-  --anytime-accent: #D99A36;
-  --anytime-background: #F2F4F5;
-  --anytime-surface: #FFFFFF;
-  --anytime-text: #252B32;
-  --anytime-text-muted: #5C6873;
-  --anytime-border: #DCE1E5;
-  --anytime-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --anytime-primary: #172b40;
+  --anytime-secondary: #34495e;
+  --anytime-accent: #d99a36;
+  --anytime-accent-hover: #c48728;
+  --anytime-bg: #f2f4f5;
+  --anytime-surface: #ffffff;
+  --anytime-surface-subtle: #f8fafb;
+  --anytime-text: #252b32;
+  --anytime-text-muted: #5c6873;
+  --anytime-border: #dce1e5;
+  --anytime-border-strong: #c6cdd4;
+  --anytime-success: #1e7e4e;
+  --anytime-warning: #c97a16;
+  --anytime-danger: #b9382c;
 }
 
-html,
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  background-color: var(--anytime-background);
+  background-color: var(--anytime-bg);
   color: var(--anytime-text);
-  font-family: var(--anytime-font-sans);
+  font-family: var(--font-inter), Inter, system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle horizontal scrollbar hiding for pill filters */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

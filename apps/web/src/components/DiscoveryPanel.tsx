@@ -6,9 +6,22 @@ import {
   AnytimeMap,
   Badge,
   Button,
+  CalendarIcon,
   Card,
+  CardSkeletonGrid,
+  EmptyState,
   Input,
+  ListIcon,
   LocationSearchInput,
+  MapIcon,
+  MapPinIcon,
+  Modal,
+  PackageIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  SlidersIcon,
+  StarIcon,
+  TruckIcon,
   useAuth,
   type AnytimeMapMarker,
 } from "@anytime/design-system";
@@ -17,24 +30,40 @@ import type {
   FulfillmentMode,
   ItemSummary,
   MapRuntimeConfig,
+  RentalReview,
 } from "@anytime/shared-types";
+import { ListingVisual } from "./ListingVisual";
 
-export interface DiscoveryPanelProps {
+const CATEGORY_PRESETS = [
+  { label: "All Gear", value: "" },
+  { label: "Cameras", value: "Camera" },
+  { label: "Audio", value: "Audio" },
+  { label: "Power Tools", value: "Tools" },
+  { label: "Camping", value: "Camping" },
+  { label: "Electronics", value: "Electronics" },
+];
+
+export function DiscoveryPanel({
+  onRequestCreated,
+}: {
   onRequestCreated?: () => void;
-}
-
-export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
+}) {
   const { user, client } = useAuth();
   const [items, setItems] = useState<ItemSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<ItemSummary | null>(null);
+  const [galleryIndex, setGalleryIndex] = useState(0);
+  const [itemReviews, setItemReviews] = useState<RentalReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
 
   const [queryText, setQueryText] = useState("");
   const [city, setCity] = useState("");
   const [category, setCategory] = useState("");
   const [maxDailyRupees, setMaxDailyRupees] = useState("");
+  const [deliveryOnly, setDeliveryOnly] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [lat, setLat] = useState("");
   const [lng, setLng] = useState("");
   const [radiusKm, setRadiusKm] = useState("15");
@@ -57,7 +86,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
   const [reqDeliveryAddress, setReqDeliveryAddress] = useState("");
   const [reqDeliveryLat, setReqDeliveryLat] = useState("");
   const [reqDeliveryLng, setReqDeliveryLng] = useState("");
-  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null);
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(
+    null,
+  );
   const [reqMessage, setReqMessage] = useState("");
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqNotice, setReqNotice] = useState<string | null>(null);
@@ -120,6 +151,7 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
 
   useEffect(() => {
     if (!selectedItem) return;
+    setGalleryIndex(0);
     setReqDailyRupees(String(Math.round(selectedItem.daily_rate_paise / 100)));
     setReqDepositRupees(
       String(Math.round(selectedItem.security_deposit_paise / 100)),
@@ -132,7 +164,13 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
     setDeliveryQuote(null);
     setReqNotice(null);
     setReqError(null);
-  }, [selectedItem]);
+    setLoadingReviews(true);
+    void client
+      .getItemReviews(selectedItem.id)
+      .then(setItemReviews)
+      .catch(() => setItemReviews([]))
+      .finally(() => setLoadingReviews(false));
+  }, [client, selectedItem]);
 
   useEffect(() => {
     if (!selectedItem) return;
@@ -175,7 +213,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
         start_at: new Date(reqStartAt).toISOString(),
         end_at: new Date(reqEndAt).toISOString(),
         proposed_daily_rate_paise: Math.round(Number(reqDailyRupees) * 100),
-        proposed_deposit_paise: Math.round(Number(reqDepositRupees || "0") * 100),
+        proposed_deposit_paise: Math.round(
+          Number(reqDepositRupees || "0") * 100,
+        ),
         pickup_mode: reqPickupMode,
         return_mode: reqReturnMode,
         delivery_address: reqDeliveryAddress || undefined,
@@ -183,8 +223,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
         delivery_longitude: hasCoords ? Number(reqDeliveryLng) : undefined,
         initial_message: reqMessage || undefined,
       });
-      setReqNotice("Rental request sent! Switching to Negotiations...");
+      setReqNotice("Rental request sent! Opening Negotiations...");
       setReqMessage("");
+      setSelectedItem(null);
       onRequestCreated?.();
     } catch (err) {
       setReqError(
@@ -198,7 +239,9 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
   function handleUseBrowserLocation() {
     setGeoNotice(null);
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGeoNotice("Browser geolocation is unavailable; enter coordinates or search an area.");
+      setGeoNotice(
+        "Browser geolocation is unavailable; enter coordinates or search an area.",
+      );
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -212,7 +255,7 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
       (geoErr) => {
         setGeoNotice(
           geoErr.code === geoErr.PERMISSION_DENIED
-            ? "Location permission denied. You can still search by address or browse the map."
+            ? "Location permission denied. You can still search by neighborhood or browse the map."
             : "Could not read GPS location. Try area search or Bengaluru Center.",
         );
       },
@@ -220,7 +263,28 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
     );
   }
 
-  const discoveryMarkers: AnytimeMapMarker[] = items.map((item) => ({
+  function handleClearFilters() {
+    setQueryText("");
+    setCity("");
+    setCategory("");
+    setMaxDailyRupees("");
+    setDeliveryOnly(false);
+    setLat("");
+    setLng("");
+    setRadiusKm("15");
+    setStartAt("");
+    setEndAt("");
+    setUserGps(null);
+    setGeoNotice(null);
+  }
+
+  const visibleItems = deliveryOnly
+    ? items.filter(
+        (i) => i.allows_delivery_pickup || i.allows_delivery_return,
+      )
+    : items;
+
+  const discoveryMarkers: AnytimeMapMarker[] = visibleItems.map((item) => ({
     id: item.id,
     latitude: item.latitude,
     longitude: item.longitude,
@@ -239,270 +303,700 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
     void runSearch();
   }
 
+  const estimatedDays = (() => {
+    if (!reqStartAt || !reqEndAt) return 1;
+    const ms = new Date(reqEndAt).getTime() - new Date(reqStartAt).getTime();
+    if (!Number.isFinite(ms) || ms <= 0) return 1;
+    return Math.max(1, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+  })();
+
+  const estimatedBaseTotal =
+    Math.max(0, Number(reqDailyRupees || "0")) * estimatedDays;
+  const avgReviewScore =
+    itemReviews.length > 0
+      ? (
+          itemReviews.reduce((acc, r) => acc + r.overall_rating, 0) /
+          itemReviews.length
+        ).toFixed(1)
+      : null;
+
   return (
     <div className="space-y-6">
-      <Card
-        title="Nearby Rental Discovery"
-        subtitle="Rental-only catalog — self-pickup and self-return are always available"
-      >
-        <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-4">
-          <Input
-            label="Keyword"
-            value={queryText}
-            onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Camera, drill, tent..."
-          />
-          <Input
-            label="City"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            placeholder="e.g. Bengaluru"
-          />
-          <Input
-            label="Category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            placeholder="e.g. Cameras, Tools"
-          />
-          <Input
-            label="Max Daily Rate (₹)"
-            type="number"
-            min="1"
-            value={maxDailyRupees}
-            onChange={(e) => setMaxDailyRupees(e.target.value)}
-            placeholder="e.g. 1500"
-          />
-          <Input
-            label="Latitude (Optional)"
-            type="number"
-            step="any"
-            value={lat}
-            onChange={(e) => setLat(e.target.value)}
-            placeholder="12.9716"
-          />
-          <Input
-            label="Longitude (Optional)"
-            type="number"
-            step="any"
-            value={lng}
-            onChange={(e) => setLng(e.target.value)}
-            placeholder="77.5946"
-          />
-          <Input
-            label="Radius (km)"
-            type="number"
-            min="1"
-            max="500"
-            value={radiusKm}
-            onChange={(e) => setRadiusKm(e.target.value)}
-          />
-          <div className="flex items-end gap-2">
-            <Button type="submit" variant="primary" className="w-full">
-              Search
-            </Button>
+      <section className="rounded-2xl border border-[#DCE1E5] bg-white p-5 shadow-card sm:p-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#D99A36]/15 px-3 py-1 text-[11px] font-semibold text-[#8A5B12]">
+              <ShieldCheckIcon size={13} /> Rental-Only Peer Marketplace
+            </div>
+            <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#172B40] sm:text-3xl">
+              Rent verified gear & equipment nearby
+            </h1>
+            <p className="mt-1 text-sm text-[#5C6873]">
+              Self-pickup and self-return are always available. Add optional
+              doorstep delivery independently per leg.
+            </p>
           </div>
-          <Input
-            label="Available From"
-            type="datetime-local"
-            value={startAt}
-            onChange={(e) => setStartAt(e.target.value)}
-          />
-          <Input
-            label="Available Until"
-            type="datetime-local"
-            value={endAt}
-            onChange={(e) => setEndAt(e.target.value)}
-          />
-          <div className="flex flex-wrap items-end gap-2 md:col-span-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
-              onClick={handleUseBrowserLocation}
+              variant={deliveryOnly ? "accent" : "outline"}
+              size="sm"
+              onClick={() => setDeliveryOnly((prev) => !prev)}
             >
-              Use My Location
+              <TruckIcon size={14} />
+              Delivery Optional Only
             </Button>
             <Button
-              variant="outline"
-              onClick={() => {
-                setLat("12.9716");
-                setLng("77.5946");
-                setRadiusKm("15");
-              }}
+              variant={showAdvancedFilters ? "primary" : "outline"}
+              size="sm"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
             >
-              Use Bengaluru Center
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setQueryText("");
-                setCity("");
-                setCategory("");
-                setMaxDailyRupees("");
-                setLat("");
-                setLng("");
-                setUserGps(null);
-                setStartAt("");
-                setEndAt("");
-              }}
-            >
-              Reset Filters
+              <SlidersIcon size={14} />
+              {showAdvancedFilters ? "Hide Filters" : "More Filters"}
             </Button>
           </div>
-          <div className="md:col-span-4">
-            <LocationSearchInput
-              label="Search Discovery Area (OSM Nominatim)"
-              cityHint={city || undefined}
-              placeholder="Search neighborhood or city landmark..."
-              onSelectLocation={(match) => {
-                setLat(String(match.latitude));
-                setLng(String(match.longitude));
-                if (match.city) setCity(match.city);
-                setGeoNotice(
-                  `Centered search near ${match.display_name} (approx. radius ${radiusKm || 15} km).`,
-                );
-              }}
-            />
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div className="grid gap-3 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3 md:grid-cols-12">
+            <div className="md:col-span-5">
+              <Input
+                label="What do you need?"
+                value={queryText}
+                onChange={(e) => setQueryText(e.target.value)}
+                placeholder="Camera body, cordless drill, studio light..."
+              />
+            </div>
+            <div className="md:col-span-3">
+              <Input
+                label="City"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g. Bengaluru"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <Input
+                label="Max ₹/Day"
+                type="number"
+                min="0"
+                value={maxDailyRupees}
+                onChange={(e) => setMaxDailyRupees(e.target.value)}
+                placeholder="Any"
+              />
+            </div>
+            <div className="flex items-end gap-2 md:col-span-2">
+              <Button type="submit" variant="primary" className="w-full">
+                <SearchIcon size={15} />
+                Search
+              </Button>
+            </div>
           </div>
+
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+            {CATEGORY_PRESETS.map((preset) => {
+              const active =
+                category.toLowerCase() === preset.value.toLowerCase();
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setCategory(preset.value)}
+                  className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "border-[#172B40] bg-[#172B40] text-white"
+                      : "border-[#DCE1E5] bg-white text-[#34495E] hover:border-[#C6CDD4] hover:bg-[#F8FAFB]"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+            {(queryText ||
+              city ||
+              category ||
+              maxDailyRupees ||
+              deliveryOnly ||
+              lat ||
+              startAt) && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="shrink-0 px-2 text-xs font-medium text-[#5C6873] underline-offset-2 hover:text-[#172B40] hover:underline"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+
+          {showAdvancedFilters && (
+            <div className="grid gap-3 rounded-xl border border-[#DCE1E5] bg-white p-4 md:grid-cols-4">
+              <Input
+                label="Category Filter"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="Custom category..."
+              />
+              <Input
+                label="Radius (km)"
+                type="number"
+                min="1"
+                value={radiusKm}
+                onChange={(e) => setRadiusKm(e.target.value)}
+              />
+              <Input
+                label="Available From"
+                type="datetime-local"
+                value={startAt}
+                onChange={(e) => setStartAt(e.target.value)}
+              />
+              <Input
+                label="Available To"
+                type="datetime-local"
+                value={endAt}
+                onChange={(e) => setEndAt(e.target.value)}
+              />
+              <div className="md:col-span-4">
+                <LocationSearchInput
+                  label="Search Neighborhood or City (Deliberate Nominatim Search)"
+                  cityHint={city || undefined}
+                  placeholder="e.g. Indiranagar, Bengaluru"
+                  onSelectLocation={(match) => {
+                    setLat(String(match.latitude));
+                    setLng(String(match.longitude));
+                    setUserGps({
+                      latitude: match.latitude,
+                      longitude: match.longitude,
+                    });
+                    if (match.city && !city) {
+                      setCity(match.city);
+                    }
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 md:col-span-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleUseBrowserLocation}
+                >
+                  <MapPinIcon size={14} /> Use My GPS Location
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setLat("12.9716");
+                    setLng("77.5946");
+                    setCity("Bengaluru");
+                  }}
+                >
+                  Center on Bengaluru (12.97, 77.59)
+                </Button>
+                <span className="text-xs text-[#5C6873]">
+                  Approximate listing areas protect owner privacy until rental
+                  confirmation.
+                </span>
+              </div>
+            </div>
+          )}
         </form>
+
         {geoNotice && (
           <Alert tone="info" className="mt-3">
             {geoNotice}
           </Alert>
         )}
-      </Card>
+      </section>
 
       {error && <Alert tone="error">{error}</Alert>}
 
-      {selectedItem && (
-        <Card
-          title={selectedItem.title}
-          subtitle={`${selectedItem.category} • ${selectedItem.city}${
-            selectedItem.neighborhood ? `, ${selectedItem.neighborhood}` : ""
-          }`}
-        >
-          <p className="text-sm leading-relaxed text-[#252B32]">
-            {selectedItem.description}
-          </p>
-          <div className="mt-3 grid gap-2 text-sm text-[#34495E] sm:grid-cols-2">
-            <p>Condition: {selectedItem.condition_summary}</p>
-            <p>Owner: {selectedItem.owner.full_name}</p>
-            <p>
-              Daily Rate: ₹{(selectedItem.daily_rate_paise / 100).toFixed(0)} /
-              day
-            </p>
-            <p>
-              Security Deposit: ₹
-              {(selectedItem.security_deposit_paise / 100).toFixed(0)}
-            </p>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Badge tone="success">Self-Pickup Available</Badge>
-            <Badge tone="success">Self-Return Available</Badge>
-            {selectedItem.allows_delivery_pickup && (
-              <Badge tone="accent">Optional Delivery Pickup</Badge>
-            )}
-            {selectedItem.allows_delivery_return && (
-              <Badge tone="accent">Optional Delivery Return</Badge>
-            )}
-          </div>
-          <div className="mt-4 flex items-center justify-between">
-            <p className="text-xs text-[#5C6873]">
-              Self-pickup and self-return are always available.
-            </p>
-            <Button variant="outline" onClick={() => setSelectedItem(null)}>
-              Close Detail
+      {loading ? (
+        <CardSkeletonGrid count={6} />
+      ) : visibleItems.length === 0 ? (
+        <EmptyState
+          icon={<PackageIcon size={22} />}
+          title="No Matching Rental Items"
+          description="No active listings matched your current filters. Clear filters, widen your search radius, or switch to Owner mode to publish a new listing."
+          action={
+            <Button variant="outline" onClick={handleClearFilters}>
+              Reset Discovery Filters
             </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[#172B40]">
+                {visibleItems.length} rental listing
+                {visibleItems.length === 1 ? "" : "s"} available
+                {total > visibleItems.length ? ` (of ${total} matched)` : ""}
+              </p>
+              <p className="text-xs text-[#5C6873]">
+                Approximate locations shown publicly; exact handover addresses
+                unlock upon Rental Confirmation.
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Discovery View Mode"
+              className="inline-flex rounded-xl border border-[#DCE1E5] bg-white p-1 shadow-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("SPLIT")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  viewMode === "SPLIT"
+                    ? "bg-[#172B40] text-white"
+                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                }`}
+              >
+                Split
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("LIST")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  viewMode === "LIST"
+                    ? "bg-[#172B40] text-white"
+                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                }`}
+              >
+                <ListIcon size={13} /> List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("MAP")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  viewMode === "MAP"
+                    ? "bg-[#172B40] text-white"
+                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                }`}
+              >
+                <MapIcon size={13} /> Map
+              </button>
+            </div>
           </div>
 
-          {user && selectedItem.owner_id !== user.id ? (
-            <form
-              onSubmit={handleCreateRequest}
-              className="mt-5 space-y-3 border-t border-[#DCE1E5] pt-4"
-            >
-              <p className="text-sm font-semibold text-[#172B40]">
-                Request Rental & Negotiate Terms
-              </p>
-              {reqNotice && <Alert tone="success">{reqNotice}</Alert>}
-              {reqError && <Alert tone="error">{reqError}</Alert>}
-              <div className="grid gap-3 md:grid-cols-2">
-                <Input
-                  label="Rental Start"
-                  type="datetime-local"
-                  value={reqStartAt}
-                  onChange={(e) => setReqStartAt(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Rental End"
-                  type="datetime-local"
-                  value={reqEndAt}
-                  onChange={(e) => setReqEndAt(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Proposed Daily Rate (₹)"
-                  type="number"
-                  min="1"
-                  value={reqDailyRupees}
-                  onChange={(e) => setReqDailyRupees(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Proposed Deposit (₹)"
-                  type="number"
-                  min="0"
-                  value={reqDepositRupees}
-                  onChange={(e) => setReqDepositRupees(e.target.value)}
-                  required
-                />
-                <div className="space-y-1">
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
-                    Pickup Mode
-                  </label>
-                  <select
-                    value={reqPickupMode}
-                    onChange={(e) =>
-                      setReqPickupMode(e.target.value as FulfillmentMode)
+          <div
+            className={
+              viewMode === "SPLIT"
+                ? "grid items-start gap-6 lg:grid-cols-12"
+                : "space-y-4"
+            }
+          >
+            {viewMode !== "MAP" && (
+              <div
+                className={
+                  viewMode === "SPLIT"
+                    ? "grid gap-4 sm:grid-cols-2 lg:col-span-7"
+                    : "grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                }
+              >
+                {visibleItems.map((item) => {
+                  const isSelected = selectedItem?.id === item.id;
+                  return (
+                    <article
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-white shadow-card transition duration-150 hover:-translate-y-0.5 hover:shadow-card-hover ${
+                        isSelected
+                          ? "border-[#172B40] ring-2 ring-[#D99A36]/50"
+                          : "border-[#DCE1E5]"
+                      }`}
+                    >
+                      <ListingVisual item={item} heightClass="h-44" />
+                      <div className="flex flex-1 flex-col justify-between p-4">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                                {item.category}
+                              </p>
+                              <h3 className="mt-0.5 truncate text-base font-semibold text-[#172B40]">
+                                {item.title}
+                              </h3>
+                            </div>
+                            {item.distance_km != null && (
+                              <Badge tone="neutral">
+                                {item.distance_km} km
+                              </Badge>
+                            )}
+                          </div>
+
+                          <p className="mt-1 flex items-center gap-1 text-xs text-[#5C6873]">
+                            <MapPinIcon size={12} />
+                            <span className="truncate">
+                              {item.neighborhood
+                                ? `${item.neighborhood}, ${item.city}`
+                                : item.city}
+                            </span>
+                          </p>
+
+                          <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#34495E]">
+                            {item.description}
+                          </p>
+
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            <Badge tone="success">Self Pickup/Return</Badge>
+                            {(item.allows_delivery_pickup ||
+                              item.allows_delivery_return) && (
+                              <Badge tone="accent">Delivery Optional</Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex items-center justify-between border-t border-[#F2F4F5] pt-3">
+                          <div>
+                            <p className="text-base font-bold text-[#172B40]">
+                              ₹{(item.daily_rate_paise / 100).toFixed(0)}
+                              <span className="text-xs font-normal text-[#5C6873]">
+                                {" "}
+                                / day
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[#5C6873]">
+                              Deposit ₹
+                              {(item.security_deposit_paise / 100).toFixed(0)}
+                            </p>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedItem(item);
+                            }}
+                          >
+                            View & Request
+                          </Button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {viewMode !== "LIST" && (
+              <div
+                className={
+                  viewMode === "SPLIT"
+                    ? "lg:sticky lg:top-24 lg:col-span-5"
+                    : "w-full"
+                }
+              >
+                <Card
+                  title="Nearby Availability Map"
+                  subtitle="Click any marker to inspect gear & start a negotiation"
+                >
+                  <AnytimeMap
+                    tileUrl={mapConfig?.map_tile_url}
+                    attribution={mapConfig?.map_attribution}
+                    markers={discoveryMarkers}
+                    userLocation={
+                      userGps
+                        ? {
+                            latitude: userGps.latitude,
+                            longitude: userGps.longitude,
+                            label: "Your Search Location",
+                          }
+                        : null
                     }
-                    className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
-                  >
-                    <option value="SELF">SELF (Always available)</option>
-                    {selectedItem.allows_delivery_pickup && (
-                      <option value="DELIVERY">DELIVERY (Optional)</option>
-                    )}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
-                    Return Mode
-                  </label>
-                  <select
-                    value={reqReturnMode}
-                    onChange={(e) =>
-                      setReqReturnMode(e.target.value as FulfillmentMode)
+                    heightClassName={
+                      viewMode === "MAP"
+                        ? "h-[460px] sm:h-[540px]"
+                        : "h-[380px] lg:h-[520px]"
                     }
-                    className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
-                  >
-                    <option value="SELF">SELF (Always available)</option>
-                    {selectedItem.allows_delivery_return && (
-                      <option value="DELIVERY">DELIVERY (Optional)</option>
-                    )}
-                  </select>
+                  />
+                </Card>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(selectedItem)}
+        onClose={() => setSelectedItem(null)}
+        title={selectedItem?.title ?? "Listing Details"}
+        subtitle={
+          selectedItem
+            ? `${selectedItem.category} • Owner: ${selectedItem.owner.full_name} • ${
+                selectedItem.neighborhood
+                  ? `${selectedItem.neighborhood}, ${selectedItem.city}`
+                  : selectedItem.city
+              }`
+            : undefined
+        }
+        maxWidth="2xl"
+        headerExtra={
+          selectedItem ? (
+            <Badge tone="primary">
+              ₹{(selectedItem.daily_rate_paise / 100).toFixed(0)}/day
+            </Badge>
+          ) : undefined
+        }
+      >
+        {selectedItem && (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-6">
+              <div>
+                <ListingVisual
+                  item={selectedItem}
+                  selectedIndex={galleryIndex}
+                  heightClass="h-60 rounded-xl"
+                />
+                {selectedItem.media.filter((m) => m.media_type === "IMAGE")
+                  .length > 1 && (
+                  <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
+                    {selectedItem.media
+                      .filter((m) => m.media_type === "IMAGE")
+                      .map((m, idx) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setGalleryIndex(idx)}
+                          className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border transition ${
+                            galleryIndex === idx
+                              ? "border-[#172B40] ring-2 ring-[#D99A36]"
+                              : "border-[#DCE1E5] opacity-80 hover:opacity-100"
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={m.media_url}
+                            alt={`${selectedItem.title} view ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3 text-center">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                    Daily Rate
+                  </p>
+                  <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                    ₹{(selectedItem.daily_rate_paise / 100).toFixed(0)}
+                  </p>
                 </div>
-                {(reqPickupMode === "DELIVERY" ||
-                  reqReturnMode === "DELIVERY") && (
-                  <>
-                    <div className="md:col-span-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                    Deposit
+                  </p>
+                  <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                    ₹{(selectedItem.security_deposit_paise / 100).toFixed(0)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                    Condition
+                  </p>
+                  <p className="mt-0.5 truncate text-xs font-semibold text-[#1E7E4E]">
+                    {selectedItem.condition_summary}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                  Item Description
+                </h4>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#252B32]">
+                  {selectedItem.description}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5 text-xs text-[#34495E]">
+                <p className="flex items-center gap-1.5 font-semibold text-[#172B40]">
+                  <MapPinIcon size={14} /> Privacy & Handover Location
+                </p>
+                <p className="mt-1 leading-relaxed text-[#5C6873]">
+                  Area shown:{" "}
+                  {selectedItem.neighborhood
+                    ? `${selectedItem.neighborhood}, ${selectedItem.city}`
+                    : selectedItem.city}
+                  . Exact pickup address is shared strictly after both parties
+                  confirm the rental agreement.
+                </p>
+              </div>
+
+              {selectedItem.availability_blocks.length > 0 && (
+                <div>
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                    <CalendarIcon size={13} /> Unavailable / Reserved Windows
+                  </h4>
+                  <div className="mt-2 space-y-1.5">
+                    {selectedItem.availability_blocks.map((blk) => (
+                      <div
+                        key={blk.id}
+                        className="flex items-center justify-between rounded-lg border border-[#DCE1E5] bg-white px-3 py-1.5 text-xs"
+                      >
+                        <Badge tone="neutral">{blk.reason}</Badge>
+                        <span className="text-[#5C6873]">
+                          {new Date(blk.starts_at).toLocaleDateString()} →{" "}
+                          {new Date(blk.ends_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                    <StarIcon size={13} /> Post-Rental Reviews
+                  </h4>
+                  {avgReviewScore && (
+                    <Badge tone="accent">
+                      {avgReviewScore} / 5 ({itemReviews.length})
+                    </Badge>
+                  )}
+                </div>
+                {loadingReviews ? (
+                  <p className="mt-2 text-xs text-[#5C6873]">
+                    Loading verified reviews...
+                  </p>
+                ) : itemReviews.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#5C6873]">
+                    No public reviews yet for this listing.
+                  </p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    {itemReviews.slice(0, 4).map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[#172B40]">
+                            {rev.reviewer_name}
+                          </span>
+                          <span className="font-semibold text-[#B57514]">
+                            {rev.overall_rating}/5 ★
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[#34495E]">{rev.comment}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              {selectedItem.owner_id !== user?.id ? (
+                <form
+                  onSubmit={handleCreateRequest}
+                  className="space-y-4 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4"
+                >
+                  <div className="border-b border-[#DCE1E5] pb-3">
+                    <h3 className="text-base font-bold text-[#172B40]">
+                      Request & Propose Terms
+                    </h3>
+                    <p className="text-xs text-[#5C6873]">
+                      Negotiate rate, dates, and independent pickup/return
+                      preferences.
+                    </p>
+                  </div>
+
+                  {reqNotice && <Alert tone="success">{reqNotice}</Alert>}
+                  {reqError && <Alert tone="error">{reqError}</Alert>}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Start Date & Time"
+                      type="datetime-local"
+                      value={reqStartAt}
+                      onChange={(e) => setReqStartAt(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="End Date & Time"
+                      type="datetime-local"
+                      value={reqEndAt}
+                      onChange={(e) => setReqEndAt(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Proposed Daily Rate (₹)"
+                      type="number"
+                      min="1"
+                      value={reqDailyRupees}
+                      onChange={(e) => setReqDailyRupees(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Security Deposit (₹)"
+                      type="number"
+                      min="0"
+                      value={reqDepositRupees}
+                      onChange={(e) => setReqDepositRupees(e.target.value)}
+                      required
+                    />
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
+                        Pickup Mode
+                      </label>
+                      <select
+                        value={reqPickupMode}
+                        onChange={(e) =>
+                          setReqPickupMode(e.target.value as FulfillmentMode)
+                        }
+                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                      >
+                        <option value="SELF">SELF (Free Handover)</option>
+                        {selectedItem.allows_delivery_pickup && (
+                          <option value="DELIVERY">
+                            DELIVERY (Partner Courier)
+                          </option>
+                        )}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
+                        Return Mode
+                      </label>
+                      <select
+                        value={reqReturnMode}
+                        onChange={(e) =>
+                          setReqReturnMode(e.target.value as FulfillmentMode)
+                        }
+                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                      >
+                        <option value="SELF">SELF (Free Return)</option>
+                        {selectedItem.allows_delivery_return && (
+                          <option value="DELIVERY">
+                            DELIVERY (Partner Return)
+                          </option>
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  {(reqPickupMode === "DELIVERY" ||
+                    reqReturnMode === "DELIVERY") && (
+                    <div className="space-y-3 rounded-xl border border-[#DCE1E5] bg-white p-3.5">
+                      <p className="text-xs font-semibold text-[#172B40]">
+                        Optional Delivery Pin & Address
+                      </p>
                       <LocationSearchInput
-                        label="Search Delivery Address (Optional — OSM Nominatim)"
+                        label="Search Delivery Address (Nominatim)"
                         cityHint={selectedItem.city}
+                        placeholder="Search dropoff/pickup location"
                         onSelectLocation={(match) => {
                           setReqDeliveryAddress(match.display_name);
                           setReqDeliveryLat(String(match.latitude));
                           setReqDeliveryLng(String(match.longitude));
                         }}
                       />
-                    </div>
-                    <div className="md:col-span-2">
                       <Input
                         label="Delivery Address (Manual Entry Always Supported)"
                         value={reqDeliveryAddress}
@@ -510,8 +1004,6 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                         placeholder="Street, neighborhood, landmark"
                         required
                       />
-                    </div>
-                    <div className="md:col-span-2">
                       <AnytimeMap
                         tileUrl={mapConfig?.map_tile_url}
                         attribution={mapConfig?.map_attribution}
@@ -548,169 +1040,110 @@ export function DiscoveryPanel({ onRequestCreated }: DiscoveryPanelProps) {
                           setReqDeliveryLat(String(latVal));
                           setReqDeliveryLng(String(lngVal));
                         }}
-                        heightClassName="h-[230px]"
+                        heightClassName="h-[200px]"
                       />
-                    </div>
-                    <Input
-                      label="Delivery Latitude (Optional)"
-                      type="number"
-                      step="any"
-                      value={reqDeliveryLat}
-                      onChange={(e) => setReqDeliveryLat(e.target.value)}
-                    />
-                    <Input
-                      label="Delivery Longitude (Optional)"
-                      type="number"
-                      step="any"
-                      value={reqDeliveryLng}
-                      onChange={(e) => setReqDeliveryLng(e.target.value)}
-                    />
-                    {deliveryQuote && (
-                      <div className="rounded border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-xs text-[#172B40] md:col-span-2">
-                        <p className="font-semibold">
-                          Estimated Delivery Charges ({deliveryQuote.pricing_rule_code}):
-                        </p>
-                        <p className="mt-1">
-                          Pickup Delivery: ₹
-                          {(deliveryQuote.pickup_delivery_fee_paise / 100).toFixed(0)} •
-                          Return Delivery: ₹
-                          {(deliveryQuote.return_delivery_fee_paise / 100).toFixed(0)} •
-                          Total Delivery: ₹
-                          {(deliveryQuote.total_delivery_fee_paise / 100).toFixed(0)}
-                          {deliveryQuote.estimated_distance_km != null
-                            ? ` • Approx. ${deliveryQuote.estimated_distance_km} km straight-line (Haversine)`
-                            : ""}
-                        </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          label="Delivery Lat"
+                          type="number"
+                          step="any"
+                          value={reqDeliveryLat}
+                          onChange={(e) => setReqDeliveryLat(e.target.value)}
+                        />
+                        <Input
+                          label="Delivery Lng"
+                          type="number"
+                          step="any"
+                          value={reqDeliveryLng}
+                          onChange={(e) => setReqDeliveryLng(e.target.value)}
+                        />
                       </div>
-                    )}
-                  </>
-                )}
-                <div className="md:col-span-2">
+                      {deliveryQuote && (
+                        <div className="rounded-lg border border-[#D99A36]/40 bg-[#FFFBF2] p-3 text-xs text-[#172B40]">
+                          <p className="font-semibold">
+                            Estimated Delivery Quote (
+                            {deliveryQuote.pricing_rule_code})
+                          </p>
+                          <p className="mt-1 text-[#34495E]">
+                            Pickup: ₹
+                            {(
+                              deliveryQuote.pickup_delivery_fee_paise / 100
+                            ).toFixed(0)}{" "}
+                            • Return: ₹
+                            {(
+                              deliveryQuote.return_delivery_fee_paise / 100
+                            ).toFixed(0)}{" "}
+                            • Total: ₹
+                            {(
+                              deliveryQuote.total_delivery_fee_paise / 100
+                            ).toFixed(0)}
+                            {deliveryQuote.estimated_distance_km != null
+                              ? ` (~${deliveryQuote.estimated_distance_km} km straight-line Haversine)`
+                              : ""}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <Input
                     label="Message to Owner (Optional)"
                     value={reqMessage}
                     onChange={(e) => setReqMessage(e.target.value)}
-                    placeholder="Pickup timing or usage notes..."
+                    placeholder="Pickup timing or project notes..."
                   />
-                </div>
-              </div>
-              <Button type="submit" variant="accent" disabled={reqSubmitting}>
-                {reqSubmitting ? "Sending..." : "Send Rental Request"}
-              </Button>
-            </form>
-          ) : (
-            <p className="mt-4 text-xs text-[#5C6873]">
-              You own this listing and cannot negotiate on your own item.
-            </p>
-          )}
-        </Card>
-      )}
 
-      {loading ? (
-        <Card title="Searching catalog">
-          <p className="text-sm text-[#5C6873]">
-            Loading available rental listings...
-          </p>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card title="No Matching Rental Items">
-          <p className="text-sm text-[#5C6873]">
-            No active listings matched your filters. Switch to Owner mode to
-            publish an item or widen your search radius.
-          </p>
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#5C6873]">
-              Showing {items.length} of {total} active rental items (approximate map areas until confirmed)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              <Button
-                variant={viewMode === "SPLIT" ? "primary" : "outline"}
-                onClick={() => setViewMode("SPLIT")}
-              >
-                Map & List
-              </Button>
-              <Button
-                variant={viewMode === "MAP" ? "primary" : "outline"}
-                onClick={() => setViewMode("MAP")}
-              >
-                Map View
-              </Button>
-              <Button
-                variant={viewMode === "LIST" ? "primary" : "outline"}
-                onClick={() => setViewMode("LIST")}
-              >
-                List View
-              </Button>
+                  <div className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs">
+                    <div className="flex justify-between text-[#5C6873]">
+                      <span>
+                        Estimated Rental ({estimatedDays} day
+                        {estimatedDays === 1 ? "" : "s"})
+                      </span>
+                      <span className="font-semibold text-[#172B40]">
+                        ₹{estimatedBaseTotal.toFixed(0)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex justify-between text-[#5C6873]">
+                      <span>Refundable Deposit Proposal</span>
+                      <span className="font-semibold text-[#172B40]">
+                        ₹{Number(reqDepositRupees || "0").toFixed(0)}
+                      </span>
+                    </div>
+                    {deliveryQuote && (
+                      <div className="mt-1 flex justify-between text-[#5C6873]">
+                        <span>Estimated Delivery Legs</span>
+                        <span className="font-semibold text-[#172B40]">
+                          ₹
+                          {(
+                            deliveryQuote.total_delivery_fee_paise / 100
+                          ).toFixed(0)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    variant="accent"
+                    size="lg"
+                    className="w-full"
+                    disabled={reqSubmitting}
+                  >
+                    {reqSubmitting
+                      ? "Sending Request..."
+                      : "Send Rental Request"}
+                  </Button>
+                </form>
+              ) : (
+                <Alert tone="info">
+                  You own this listing and cannot initiate a rental negotiation
+                  on your own item.
+                </Alert>
+              )}
             </div>
           </div>
-
-          {viewMode !== "LIST" && (
-            <AnytimeMap
-              tileUrl={mapConfig?.map_tile_url}
-              attribution={mapConfig?.map_attribution}
-              markers={discoveryMarkers}
-              userLocation={
-                userGps
-                  ? {
-                      latitude: userGps.latitude,
-                      longitude: userGps.longitude,
-                      label: "Your Search Location",
-                    }
-                  : null
-              }
-            />
-          )}
-
-          {viewMode !== "MAP" && (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {items.map((item) => (
-              <Card
-                key={item.id}
-                title={item.title}
-                subtitle={`${item.category} • ${item.city}${
-                  item.distance_km !== null && item.distance_km !== undefined
-                    ? ` • ${item.distance_km} km away`
-                    : ""
-                }`}
-              >
-                <p className="text-lg font-bold text-[#172B40]">
-                  ₹{(item.daily_rate_paise / 100).toFixed(0)}
-                  <span className="text-xs font-normal text-[#5C6873]">
-                    {" "}
-                    / day
-                  </span>
-                </p>
-                <p className="mt-1 text-xs text-[#5C6873]">
-                  Deposit: ₹{(item.security_deposit_paise / 100).toFixed(0)}
-                </p>
-                <p className="mt-2 line-clamp-2 text-sm text-[#34495E]">
-                  {item.description}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <Badge tone="success">Self-Pickup</Badge>
-                  <Badge tone="success">Self-Return</Badge>
-                  {(item.allows_delivery_pickup ||
-                    item.allows_delivery_return) && (
-                    <Badge tone="accent">Delivery Optional</Badge>
-                  )}
-                </div>
-                <div className="mt-4">
-                  <Button
-                    variant="outline"
-                    onClick={() => setSelectedItem(item)}
-                  >
-                    Inspect Listing
-                  </Button>
-                </div>
-              </Card>
-            ))}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

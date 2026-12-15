@@ -5,8 +5,16 @@ import {
   Alert,
   Badge,
   Button,
+  CalendarIcon,
   Card,
+  CardSkeletonGrid,
+  CheckCircleIcon,
+  ClockIcon,
+  EmptyState,
   Input,
+  MessageSquareIcon,
+  RefreshIcon,
+  TruckIcon,
   useAuth,
 } from "@anytime/design-system";
 import type {
@@ -40,6 +48,7 @@ export function NegotiationsPanel({
     useState<FulfillmentMode>("SELF");
   const [counterNote, setCounterNote] = useState("");
   const [counterMsg, setCounterMsg] = useState("");
+  const [showCounterForm, setShowCounterForm] = useState(false);
   const [acting, setActing] = useState(false);
 
   const loadNegotiations = useCallback(async () => {
@@ -84,6 +93,7 @@ export function NegotiationsPanel({
     );
     setCounterPickupMode(currentOffer.pickup_mode);
     setCounterReturnMode(currentOffer.return_mode);
+    setShowCounterForm(false);
   }, [currentOffer]);
 
   if (!user) return null;
@@ -125,9 +135,10 @@ export function NegotiationsPanel({
         terms_note: counterNote || undefined,
         message_text: counterMsg || undefined,
       });
-      setNotice("Counter-offer submitted.");
+      setNotice("Counter-offer submitted to thread.");
       setCounterNote("");
       setCounterMsg("");
+      setShowCounterForm(false);
       await loadNegotiations();
     } catch (err) {
       setError(
@@ -195,185 +206,259 @@ export function NegotiationsPanel({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#172B40]">
+            Rental Requests & Negotiations
+          </h1>
+          <p className="mt-1 text-sm text-[#5C6873]">
+            Agree on rental rates, deposits, and independent pickup/return
+            modes before confirming an immutable Rental ID.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-[#DCE1E5] bg-white p-1 shadow-xs">
+            {(
+              [
+                { key: "incoming", label: "Incoming (Owner)" },
+                { key: "outgoing", label: "Outgoing (Renter)" },
+                { key: "all", label: "All" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setDirection(opt.key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  direction === opt.key
+                    ? "bg-[#172B40] text-white"
+                    : "text-[#34495E] hover:bg-[#F2F4F5]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <Button
-            variant={direction === "incoming" ? "primary" : "outline"}
-            onClick={() => setDirection("incoming")}
+            variant="outline"
+            size="sm"
+            onClick={() => void loadNegotiations()}
           >
-            Incoming (Owner)
-          </Button>
-          <Button
-            variant={direction === "outgoing" ? "primary" : "outline"}
-            onClick={() => setDirection("outgoing")}
-          >
-            Outgoing (Renter)
-          </Button>
-          <Button
-            variant={direction === "all" ? "primary" : "outline"}
-            onClick={() => setDirection("all")}
-          >
-            All Requests
+            <RefreshIcon size={14} /> Refresh
           </Button>
         </div>
-        <Button variant="outline" onClick={() => void loadNegotiations()}>
-          Refresh
-        </Button>
       </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
       {loading ? (
-        <Card title="Loading negotiations">
-          <p className="text-sm text-[#5C6873]">Fetching rental requests...</p>
-        </Card>
+        <CardSkeletonGrid
+          count={3}
+          columnsClass="grid gap-4 md:grid-cols-3"
+        />
       ) : negotiations.length === 0 ? (
-        <Card title="No Rental Negotiations Yet">
-          <p className="text-sm text-[#5C6873]">
-            Submit a rental request from Explore Rentals or wait for renters to
-            request your listings.
-          </p>
-        </Card>
+        <EmptyState
+          icon={<MessageSquareIcon size={22} />}
+          title="No Rental Negotiations Yet"
+          description="Submit a rental request from Explore Rentals, or switch to Incoming to review requests on your owner listings."
+        />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-3">
-            {negotiations.map((neg) => (
-              <Card
-                key={neg.id}
-                title={neg.item_title}
-                subtitle={`Owner: ${neg.owner_name} • Renter: ${neg.renter_name}`}
-                className={
-                  selected?.id === neg.id
-                    ? "ring-2 ring-[#D99A36]"
-                    : "cursor-pointer"
-                }
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <Badge
-                    tone={
-                      neg.status === "ACCEPTED"
-                        ? "success"
-                        : neg.status === "REJECTED" ||
-                            neg.status === "CANCELLED" ||
-                            neg.status === "EXPIRED"
-                          ? "neutral"
-                          : "accent"
-                    }
-                  >
-                    {neg.status}
-                  </Badge>
-                  <Button
-                    variant="outline"
-                    onClick={() => setSelectedId(neg.id)}
-                  >
-                    Open Thread
-                  </Button>
-                </div>
-              </Card>
-            ))}
+        <div className="grid items-start gap-6 lg:grid-cols-12">
+          <div className="space-y-2.5 lg:col-span-4">
+            {negotiations.map((neg) => {
+              const latest =
+                neg.offers.find((o) => o.id === neg.current_offer_id) ??
+                neg.offers[neg.offers.length - 1];
+              const isSelected = selected?.id === neg.id;
+              return (
+                <button
+                  key={neg.id}
+                  type="button"
+                  onClick={() => setSelectedId(neg.id)}
+                  className={`w-full rounded-xl border p-4 text-left transition ${
+                    isSelected
+                      ? "border-[#172B40] bg-white shadow-card-hover ring-2 ring-[#D99A36]/50"
+                      : "border-[#DCE1E5] bg-white shadow-card hover:border-[#C6CDD4]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="truncate text-sm font-bold text-[#172B40]">
+                      {neg.item_title}
+                    </p>
+                    <Badge
+                      tone={
+                        neg.status === "ACCEPTED"
+                          ? "success"
+                          : neg.status === "REJECTED" ||
+                              neg.status === "CANCELLED" ||
+                              neg.status === "EXPIRED"
+                            ? "neutral"
+                            : "accent"
+                      }
+                    >
+                      {neg.status}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-[#5C6873]">
+                    {neg.owner_name} ↔ {neg.renter_name}
+                  </p>
+                  {latest && (
+                    <div className="mt-2.5 flex items-center justify-between border-t border-[#F2F4F5] pt-2 text-xs">
+                      <span className="font-semibold text-[#172B40]">
+                        ₹{(latest.daily_rate_paise / 100).toFixed(0)}/day
+                      </span>
+                      <span className="text-[#5C6873]">
+                        {latest.pickup_mode} → {latest.return_mode}
+                      </span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {selected && (
-            <div className="space-y-4 lg:col-span-2">
+            <div className="space-y-4 lg:col-span-8">
               <Card
                 title={selected.item_title}
-                subtitle={`Status: ${selected.status} • Expires ${new Date(
-                  selected.expires_at,
-                ).toLocaleString()}`}
-              >
-                <div className="space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#34495E]">
-                    Immutable Offer & Counter-Offer History
-                  </p>
-                  {selected.offers.map((offer) => (
-                    <div
-                      key={offer.id}
-                      className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-sm"
+                subtitle={`Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}
+                headerExtra={
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs text-[#5C6873]">
+                      <ClockIcon size={13} /> Expires{" "}
+                      {new Date(selected.expires_at).toLocaleDateString()}
+                    </span>
+                    <Badge
+                      tone={
+                        selected.status === "ACCEPTED"
+                          ? "success"
+                          : selected.status === "REQUESTED" ||
+                              selected.status === "NEGOTIATING"
+                            ? "accent"
+                            : "neutral"
+                      }
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[#172B40]">
-                          Offer #{offer.offer_number} (
-                          {offer.offered_by_user_id === selected.owner_id
-                            ? "Owner"
-                            : "Renter"}
-                          )
-                        </span>
-                        <Badge
-                          tone={
-                            offer.status === "ACCEPTED"
-                              ? "success"
-                              : offer.status === "PENDING"
-                                ? "accent"
-                                : "neutral"
-                          }
-                        >
-                          {offer.status}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-[#252B32]">
-                        Rate: ₹{(offer.daily_rate_paise / 100).toFixed(0)}/day •
-                        Total: ₹{(offer.total_rental_paise / 100).toFixed(0)} •
-                        Deposit: ₹
-                        {(offer.security_deposit_paise / 100).toFixed(0)}
-                      </p>
-                      <p className="text-xs text-[#5C6873]">
-                        Window: {new Date(offer.start_at).toLocaleString()} →{" "}
-                        {new Date(offer.end_at).toLocaleString()}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Badge tone="neutral">
-                          Pickup: {offer.pickup_mode}
-                          {offer.pickup_mode === "DELIVERY"
-                            ? ` (₹${(
-                                offer.pickup_delivery_fee_paise / 100
-                              ).toFixed(0)})`
-                            : ""}
-                        </Badge>
-                        <Badge tone="neutral">
-                          Return: {offer.return_mode}
-                          {offer.return_mode === "DELIVERY"
-                            ? ` (₹${(
-                                offer.return_delivery_fee_paise / 100
-                              ).toFixed(0)})`
-                            : ""}
-                        </Badge>
-                      </div>
-                      {offer.terms_note && (
-                        <p className="mt-1 text-xs text-[#34495E]">
-                          Notes: {offer.terms_note}
-                        </p>
-                      )}
+                      {selected.status}
+                    </Badge>
+                  </div>
+                }
+              >
+                {currentOffer && (
+                  <div className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                        Current Terms on Table (Offer #{currentOffer.offer_number})
+                      </span>
+                      <Badge
+                        tone={
+                          currentOffer.status === "ACCEPTED"
+                            ? "success"
+                            : currentOffer.status === "PENDING"
+                              ? "accent"
+                              : "neutral"
+                        }
+                      >
+                        {currentOffer.status}
+                      </Badge>
                     </div>
-                  ))}
-                </div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                          Daily / Total Rate
+                        </p>
+                        <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                          ₹{(currentOffer.daily_rate_paise / 100).toFixed(0)}/day
+                        </p>
+                        <p className="text-xs text-[#5C6873]">
+                          Rental Total ₹
+                          {(currentOffer.total_rental_paise / 100).toFixed(0)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                          Security Deposit
+                        </p>
+                        <p className="mt-0.5 text-base font-bold text-[#172B40]">
+                          ₹{(currentOffer.security_deposit_paise / 100).toFixed(0)}
+                        </p>
+                        <p className="text-xs text-[#5C6873]">
+                          Refundable security hold
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[#DCE1E5] bg-white p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                          Fulfillment Legs
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#172B40]">
+                          <TruckIcon size={13} /> Pickup:{" "}
+                          {currentOffer.pickup_mode}
+                          {currentOffer.pickup_mode === "DELIVERY"
+                            ? ` (₹${(currentOffer.pickup_delivery_fee_paise / 100).toFixed(0)})`
+                            : ""}
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-[#172B40]">
+                          Return: {currentOffer.return_mode}
+                          {currentOffer.return_mode === "DELIVERY"
+                            ? ` (₹${(currentOffer.return_delivery_fee_paise / 100).toFixed(0)})`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#5C6873]">
+                      <CalendarIcon size={13} />
+                      {new Date(currentOffer.start_at).toLocaleString()} →{" "}
+                      {new Date(currentOffer.end_at).toLocaleString()}
+                    </p>
+                    {currentOffer.terms_note && (
+                      <p className="mt-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-xs text-[#34495E]">
+                        Terms note: {currentOffer.terms_note}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {isOpen && (
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[#F2F4F5] pt-4">
-                    {canRespond ? (
-                      <>
-                        <Button
-                          variant="accent"
-                          disabled={acting}
-                          onClick={() => void handleAccept()}
-                        >
-                          Accept & Confirm Rental
-                        </Button>
-                        <Button
-                          variant="outline"
-                          disabled={acting}
-                          onClick={() => void handleReject()}
-                        >
-                          Reject
-                        </Button>
-                      </>
-                    ) : (
-                      <Badge tone="neutral">
-                        Waiting for counterparty response
-                      </Badge>
-                    )}
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F2F4F5] pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canRespond ? (
+                        <>
+                          <Button
+                            variant="accent"
+                            disabled={acting}
+                            onClick={() => void handleAccept()}
+                          >
+                            <CheckCircleIcon size={15} /> Accept & Confirm Rental
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={acting}
+                            onClick={() =>
+                              setShowCounterForm((prev) => !prev)
+                            }
+                          >
+                            {showCounterForm
+                              ? "Hide Counter-Offer"
+                              : "Propose Counter-Offer"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={acting}
+                            onClick={() => void handleReject()}
+                          >
+                            Decline
+                          </Button>
+                        </>
+                      ) : (
+                        <Badge tone="neutral">
+                          Waiting for counterparty response
+                        </Badge>
+                      )}
+                    </div>
                     <Button
-                      variant="outline"
+                      variant="ghost"
+                      size="sm"
                       disabled={acting}
                       onClick={() => void handleCancel()}
                     >
@@ -383,10 +468,10 @@ export function NegotiationsPanel({
                 )}
               </Card>
 
-              {canRespond && (
+              {canRespond && showCounterForm && (
                 <Card
                   title="Send Counter-Offer"
-                  subtitle="Creates a new offer record and supersedes the current pending offer"
+                  subtitle="Creates a new immutable offer record and supersedes the current pending offer"
                 >
                   <form
                     onSubmit={handleCounterOffer}
@@ -408,8 +493,8 @@ export function NegotiationsPanel({
                       onChange={(e) => setCounterDepositRupees(e.target.value)}
                       required
                     />
-                    <div className="space-y-1">
-                      <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
                         Pickup Mode
                       </label>
                       <select
@@ -419,14 +504,14 @@ export function NegotiationsPanel({
                             e.target.value as FulfillmentMode,
                           )
                         }
-                        className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
                       >
                         <option value="SELF">SELF (Always available)</option>
                         <option value="DELIVERY">DELIVERY (If offered)</option>
                       </select>
                     </div>
-                    <div className="space-y-1">
-                      <label className="block text-xs font-semibold uppercase tracking-wide text-[#34495E]">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
                         Return Mode
                       </label>
                       <select
@@ -436,7 +521,7 @@ export function NegotiationsPanel({
                             e.target.value as FulfillmentMode,
                           )
                         }
-                        className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                        className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
                       >
                         <option value="SELF">SELF (Always available)</option>
                         <option value="DELIVERY">DELIVERY (If offered)</option>
@@ -452,7 +537,14 @@ export function NegotiationsPanel({
                       value={counterMsg}
                       onChange={(e) => setCounterMsg(e.target.value)}
                     />
-                    <div className="md:col-span-2">
+                    <div className="flex justify-end gap-2 md:col-span-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setShowCounterForm(false)}
+                      >
+                        Cancel
+                      </Button>
                       <Button type="submit" variant="primary" disabled={acting}>
                         Send Counter-Offer
                       </Button>
@@ -461,46 +553,101 @@ export function NegotiationsPanel({
                 </Card>
               )}
 
-              <Card title="Negotiation Messages">
-                <div className="space-y-2">
-                  {selected.messages.length === 0 ? (
-                    <p className="text-sm text-[#5C6873]">No messages yet.</p>
-                  ) : (
-                    selected.messages.map((msg) => (
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card
+                  title="Offer Ledger"
+                  subtitle="Every historical offer preserved immutably"
+                >
+                  <div className="space-y-2">
+                    {selected.offers.map((offer) => (
                       <div
-                        key={msg.id}
-                        className="rounded border border-[#DCE1E5] px-3 py-2 text-sm"
+                        key={offer.id}
+                        className="rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] p-3 text-xs"
                       >
-                        <span className="font-semibold text-[#172B40]">
-                          {msg.sender_id === selected.owner_id
-                            ? selected.owner_name
-                            : selected.renter_name}
-                          :
-                        </span>{" "}
-                        <span className="text-[#252B32]">
-                          {msg.message_text}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#172B40]">
+                            Offer #{offer.offer_number} •{" "}
+                            {offer.offered_by_user_id === selected.owner_id
+                              ? "Owner"
+                              : "Renter"}
+                          </span>
+                          <Badge
+                            tone={
+                              offer.status === "ACCEPTED"
+                                ? "success"
+                                : offer.status === "PENDING"
+                                  ? "accent"
+                                  : "neutral"
+                            }
+                          >
+                            {offer.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-[#252B32]">
+                          ₹{(offer.daily_rate_paise / 100).toFixed(0)}/day •
+                          Total ₹{(offer.total_rental_paise / 100).toFixed(0)} •
+                          Deposit ₹
+                          {(offer.security_deposit_paise / 100).toFixed(0)}
+                        </p>
                       </div>
-                    ))
+                    ))}
+                  </div>
+                </Card>
+
+                <Card
+                  title="Negotiation Thread"
+                  subtitle="Direct messages linked to this rental request"
+                >
+                  <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                    {selected.messages.length === 0 ? (
+                      <p className="text-xs text-[#5C6873]">No messages yet.</p>
+                    ) : (
+                      selected.messages.map((msg) => {
+                        const isMine = msg.sender_id === user.id;
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`rounded-xl px-3 py-2 text-xs ${
+                              isMine
+                                ? "ml-6 bg-[#172B40] text-white"
+                                : "mr-6 border border-[#DCE1E5] bg-[#F8FAFB] text-[#252B32]"
+                            }`}
+                          >
+                            <p
+                              className={`text-[10px] font-semibold uppercase tracking-wide ${
+                                isMine ? "text-white/75" : "text-[#5C6873]"
+                              }`}
+                            >
+                              {msg.sender_id === selected.owner_id
+                                ? selected.owner_name
+                                : selected.renter_name}
+                            </p>
+                            <p className="mt-0.5 leading-relaxed">
+                              {msg.message_text}
+                            </p>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  {isOpen && (
+                    <form
+                      onSubmit={handleSendMessage}
+                      className="mt-3 flex gap-2 border-t border-[#F2F4F5] pt-3"
+                    >
+                      <input
+                        value={messageText}
+                        onChange={(e) => setMessageText(e.target.value)}
+                        placeholder="Write a message..."
+                        className="flex-1 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32] focus:border-[#172B40] focus:outline-none"
+                      />
+                      <Button type="submit" variant="primary" disabled={acting}>
+                        Send
+                      </Button>
+                    </form>
                   )}
-                </div>
-                {isOpen && (
-                  <form
-                    onSubmit={handleSendMessage}
-                    className="mt-3 flex gap-2"
-                  >
-                    <input
-                      value={messageText}
-                      onChange={(e) => setMessageText(e.target.value)}
-                      placeholder="Write a message..."
-                      className="flex-1 rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
-                    />
-                    <Button type="submit" variant="outline" disabled={acting}>
-                      Send
-                    </Button>
-                  </form>
-                )}
-              </Card>
+                </Card>
+              </div>
             </div>
           )}
         </div>

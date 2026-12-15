@@ -16,28 +16,37 @@ export function AppShell({
 }: AppShellProps) {
   return (
     <div className="min-h-screen bg-[#F2F4F5] text-[#252B32]">
-      <header className="border-b border-[#DCE1E5] bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-[#DCE1E5] bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#172B40] text-sm font-bold tracking-tight text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#172B40] text-sm font-bold tracking-tight text-white shadow-xs">
               A
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-wide text-[#172B40]">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold tracking-wider text-[#172B40]">
                   ANYTIME
                 </span>
-                <span className="text-sm font-medium text-[#34495E]">
-                  / {appName}
+                <span className="text-[#C6CDD4]" aria-hidden="true">
+                  /
                 </span>
+                <span className="text-sm font-medium text-[#34495E]">
+                  {appName}
+                </span>
+                <Badge tone="accent">{roleLabel}</Badge>
               </div>
             </div>
-            <Badge tone="accent">{roleLabel}</Badge>
           </div>
-          {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
+          {headerActions && (
+            <div className="flex flex-wrap items-center gap-2">
+              {headerActions}
+            </div>
+          )}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+        {children}
+      </main>
     </div>
   );
 }

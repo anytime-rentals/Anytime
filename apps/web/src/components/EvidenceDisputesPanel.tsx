@@ -1,7 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Alert, Badge, Button, Card, Input, useAuth } from "@anytime/design-system";
+import {
+  Alert,
+  Badge,
+  Button,
+  CameraIcon,
+  Card,
+  CheckCircleIcon,
+  EmptyState,
+  Input,
+  MessageSquareIcon,
+  ShieldCheckIcon,
+  StarIcon,
+  TrashIcon,
+  UploadCloudIcon,
+  useAuth,
+} from "@anytime/design-system";
 import type {
   ConditionStage,
   Dispute,
@@ -36,15 +51,19 @@ export function EvidenceDisputesPanel({
   onRentalUpdated,
 }: EvidenceDisputesPanelProps) {
   const { user, client } = useAuth();
-  const [checkpoints, setCheckpoints] = useState<RentalEvidenceCheckpoint[]>([]);
+  const [checkpoints, setCheckpoints] = useState<RentalEvidenceCheckpoint[]>(
+    [],
+  );
   const [reviews, setReviews] = useState<RentalReview[]>([]);
   const [disputes, setDisputes] = useState<Dispute[]>([]);
   const [previewUrls, setPreviewUrls] = useState<
     Record<string, { url: string; mediaType: ItemMediaType }>
   >({});
 
-  const [stageSelect, setStageSelect] = useState<ConditionStage>("PRE_HANDOVER");
+  const [stageSelect, setStageSelect] =
+    useState<ConditionStage>("PRE_HANDOVER");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [localFilePreview, setLocalFilePreview] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [conditionNotes, setConditionNotes] = useState("");
   const [accessoriesNotes, setAccessoriesNotes] = useState("");
@@ -72,7 +91,9 @@ export function EvidenceDisputesPanel({
   const [disputeMessageInputs, setDisputeMessageInputs] = useState<
     Record<string, string>
   >({});
-  const [appendFiles, setAppendFiles] = useState<Record<string, File | null>>({});
+  const [appendFiles, setAppendFiles] = useState<Record<string, File | null>>(
+    {},
+  );
 
   const [acting, setActing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,7 +112,9 @@ export function EvidenceDisputesPanel({
       setDisputes(dsps);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load evidence & disputes.",
+        err instanceof Error
+          ? err.message
+          : "Failed to load evidence & disputes.",
       );
     }
   }, [client, rental.id]);
@@ -99,6 +122,16 @@ export function EvidenceDisputesPanel({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!selectedFile || !selectedFile.type.startsWith("image/")) {
+      setLocalFilePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setLocalFilePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
 
   if (!user) return null;
 
@@ -178,7 +211,9 @@ export function EvidenceDisputesPanel({
       }));
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load signed preview URL.",
+        err instanceof Error
+          ? err.message
+          : "Failed to load signed preview URL.",
       );
     }
   }
@@ -232,7 +267,9 @@ export function EvidenceDisputesPanel({
       await loadAll();
       onRentalUpdated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to record exception.");
+      setError(
+        err instanceof Error ? err.message : "Failed to record exception.",
+      );
     } finally {
       setActing(false);
     }
@@ -324,15 +361,15 @@ export function EvidenceDisputesPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
       <Card
-        title="Condition Evidence Checkpoints (MinIO Private Storage)"
-        subtitle="PRE_HANDOVER and POST_RETURN photo/video proof — separated by Owner, Renter & Delivery Partner"
+        title="Condition Evidence Checkpoints"
+        subtitle="Encrypted private MinIO storage for PRE_HANDOVER and POST_RETURN proof — separated by Owner, Renter & Delivery Partner"
       >
-        <div className="space-y-4">
+        <div className="space-y-5">
           {checkpoints.map((cp) => {
             const myConfirmed = isOwner
               ? !!cp.owner_submitted_at
@@ -343,75 +380,128 @@ export function EvidenceDisputesPanel({
             return (
               <div
                 key={cp.id}
-                className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-sm"
+                className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-sm"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-[#172B40]">
-                    {cp.stage} Checkpoint
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE1E5] pb-3">
+                  <div className="flex items-center gap-2">
+                    <CameraIcon size={16} className="text-[#172B40]" />
+                    <span className="font-bold text-[#172B40]">
+                      {cp.stage} Checkpoint
+                    </span>
+                  </div>
                   <Badge
                     tone={
                       cp.status === "LOCKED" || cp.status === "SUBMITTED"
                         ? "success"
                         : cp.status === "MISSING_EXCEPTION"
-                          ? "neutral"
+                          ? "danger"
                           : "accent"
                     }
                   >
                     {cp.status}
                   </Badge>
                 </div>
-                <p className="mt-1 text-xs text-[#34495E]">
-                  Owner Photos: {cp.owner_uploaded_photos}/{cp.min_photo_count}+{" "}
-                  {cp.owner_submitted_at
-                    ? cp.owner_locked_at
-                      ? "(Confirmed & Locked)"
-                      : "(Confirmed)"
-                    : cp.owner_locked_at
-                      ? "(Locked — Missing)"
-                      : "(Pending)"}{" "}
-                  • Renter Photos: {cp.renter_uploaded_photos}/
-                  {cp.min_photo_count}+{" "}
-                  {cp.renter_submitted_at
-                    ? cp.renter_locked_at
-                      ? "(Confirmed & Locked)"
-                      : "(Confirmed)"
-                    : cp.renter_locked_at
-                      ? "(Locked — Missing)"
-                      : "(Pending)"}
-                </p>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#172B40]">
+                        Owner Evidence
+                      </span>
+                      <Badge
+                        tone={
+                          cp.owner_submitted_at
+                            ? "success"
+                            : cp.owner_locked_at
+                              ? "danger"
+                              : "neutral"
+                        }
+                      >
+                        {cp.owner_submitted_at
+                          ? cp.owner_locked_at
+                            ? "Confirmed & Locked"
+                            : "Confirmed"
+                          : cp.owner_locked_at
+                            ? "Locked (Missing)"
+                            : "Pending"}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[#5C6873]">
+                      Uploaded: {cp.owner_uploaded_photos}/{cp.min_photo_count}+
+                      required photos
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-[#DCE1E5] bg-white p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#172B40]">
+                        Renter Evidence
+                      </span>
+                      <Badge
+                        tone={
+                          cp.renter_submitted_at
+                            ? "success"
+                            : cp.renter_locked_at
+                              ? "danger"
+                              : "neutral"
+                        }
+                      >
+                        {cp.renter_submitted_at
+                          ? cp.renter_locked_at
+                            ? "Confirmed & Locked"
+                            : "Confirmed"
+                          : cp.renter_locked_at
+                            ? "Locked (Missing)"
+                            : "Pending"}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[#5C6873]">
+                      Uploaded: {cp.renter_uploaded_photos}/
+                      {cp.min_photo_count}+ required photos
+                    </p>
+                  </div>
+                </div>
+
                 {cp.exception_reason && (
-                  <p className="mt-1 text-xs text-[#B9382C]">
+                  <Alert tone="error" className="mt-3">
                     Exception Recorded: {cp.exception_reason}
                     {cp.exception_notes ? ` — ${cp.exception_notes}` : ""}
-                  </p>
+                  </Alert>
                 )}
 
                 {cp.evidence_items.length > 0 && (
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                     {cp.evidence_items.map((ev) => (
                       <div
                         key={ev.id}
-                        className="rounded border border-[#DCE1E5] bg-white p-2 text-xs"
+                        className="rounded-xl border border-[#DCE1E5] bg-white p-3 text-xs shadow-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[#172B40]">
-                            [{ev.submitter_role}] {ev.safe_filename} ({ev.media_type})
-                            {ev.is_append_only ? " • APPEND-ONLY" : ""}
+                          <span className="truncate font-semibold text-[#172B40]">
+                            [{ev.submitter_role}] {ev.safe_filename}
                           </span>
                           <Badge
                             tone={
-                              ev.upload_status === "UPLOADED" ? "success" : "neutral"
+                              ev.upload_status === "UPLOADED"
+                                ? "success"
+                                : "neutral"
                             }
                           >
-                            {ev.upload_status}
+                            {ev.media_type} • {ev.upload_status}
                           </Badge>
                         </div>
+                        {ev.is_append_only && (
+                          <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-[#B57514]">
+                            Append-Only Dispute Record
+                          </span>
+                        )}
                         {(ev.condition_notes ||
                           ev.accessories_notes ||
                           ev.visible_defects_notes) && (
-                          <p className="mt-1 text-[#34495E]">
-                            {ev.condition_notes ? `Condition: ${ev.condition_notes}. ` : ""}
+                          <p className="mt-1.5 text-[#34495E]">
+                            {ev.condition_notes
+                              ? `Condition: ${ev.condition_notes}. `
+                              : ""}
                             {ev.accessories_notes
                               ? `Accessories: ${ev.accessories_notes}. `
                               : ""}
@@ -420,14 +510,15 @@ export function EvidenceDisputesPanel({
                               : ""}
                           </p>
                         )}
-                        <div className="mt-2 flex flex-wrap gap-2">
+                        <div className="mt-2.5 flex flex-wrap gap-2">
                           {ev.upload_status === "UPLOADED" && (
                             <Button
                               variant="outline"
+                              size="sm"
                               disabled={acting}
                               onClick={() => void handlePreview(ev)}
                             >
-                              Preview Private Media
+                              View Signed Media
                             </Button>
                           )}
                           {ev.submitted_by_user_id === user.id &&
@@ -435,28 +526,30 @@ export function EvidenceDisputesPanel({
                             !ev.is_append_only &&
                             !myLocked && (
                               <Button
-                                variant="outline"
+                                variant="ghost"
+                                size="sm"
                                 disabled={acting}
                                 onClick={() => void handleDelete(ev.id)}
+                                className="text-[#B9382C]"
                               >
-                                Delete
+                                <TrashIcon size={13} /> Delete
                               </Button>
                             )}
                         </div>
                         {previewUrls[ev.id] && (
-                          <div className="mt-2">
+                          <div className="mt-2.5 overflow-hidden rounded-lg border border-[#DCE1E5]">
                             {previewUrls[ev.id].mediaType === "VIDEO" ? (
                               <video
                                 controls
                                 src={previewUrls[ev.id].url}
-                                className="max-h-48 rounded border border-[#DCE1E5]"
+                                className="max-h-52 w-full bg-black object-contain"
                               />
                             ) : (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={previewUrls[ev.id].url}
                                 alt={ev.safe_filename}
-                                className="max-h-48 rounded border border-[#DCE1E5]"
+                                className="max-h-52 w-full object-cover"
                               />
                             )}
                           </div>
@@ -467,14 +560,16 @@ export function EvidenceDisputesPanel({
                 )}
 
                 {!cp.locked_at && rental.status !== "CANCELLED" && (
-                  <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="mt-4 flex flex-wrap items-end gap-2.5 border-t border-[#DCE1E5] pt-3">
                     {!myConfirmed && !myLocked && (
                       <Button
                         variant="accent"
+                        size="sm"
                         disabled={acting}
                         onClick={() => void handleConfirmCheckpoint(cp.stage)}
                       >
-                        Confirm My {cp.stage} Submission
+                        <CheckCircleIcon size={14} /> Confirm My {cp.stage}{" "}
+                        Submission
                       </Button>
                     )}
                     <select
@@ -484,21 +579,24 @@ export function EvidenceDisputesPanel({
                           e.target.value as EvidenceMissingReason,
                         )
                       }
-                      className="rounded border border-[#DCE1E5] bg-white px-2 py-1.5 text-xs text-[#252B32]"
+                      className="rounded-lg border border-[#DCE1E5] bg-white px-2.5 py-1.5 text-xs text-[#252B32]"
                     >
                       <option value="OWNER_MISSING">Owner did not submit</option>
-                      <option value="RENTER_MISSING">Renter did not submit</option>
+                      <option value="RENTER_MISSING">
+                        Renter did not submit
+                      </option>
                       <option value="PARTY_REFUSED">Party refused</option>
                       <option value="UPLOAD_FAILED">Upload failed</option>
                     </select>
-                    <Input
-                      label="Exception Note"
+                    <input
                       value={exceptionNotes}
                       onChange={(e) => setExceptionNotes(e.target.value)}
-                      placeholder="Explain missing evidence"
+                      placeholder="Missing evidence exception note..."
+                      className="min-w-[180px] flex-1 rounded-lg border border-[#DCE1E5] bg-white px-3 py-1.5 text-xs text-[#252B32]"
                     />
                     <Button
                       variant="outline"
+                      size="sm"
                       disabled={acting || exceptionNotes.trim().length < 3}
                       onClick={() => void handleRecordException(cp.stage)}
                     >
@@ -513,40 +611,59 @@ export function EvidenceDisputesPanel({
           {rental.status !== "CANCELLED" && (
             <form
               onSubmit={handleUploadEvidence}
-              className="space-y-3 rounded-md border border-[#DCE1E5] bg-white p-3"
+              className="space-y-4 rounded-xl border border-[#DCE1E5] bg-white p-4"
             >
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#172B40]">
-                Upload Condition Photo or Short Video
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#34495E]">
-                    Checkpoint Stage
-                  </label>
-                  <select
-                    value={stageSelect}
-                    onChange={(e) =>
-                      setStageSelect(e.target.value as ConditionStage)
-                    }
-                    className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
-                  >
-                    <option value="PRE_HANDOVER">PRE_HANDOVER</option>
-                    <option value="POST_RETURN">POST_RETURN</option>
-                  </select>
+                  <p className="text-sm font-bold text-[#172B40]">
+                    Upload Condition Photo or Short Video
+                  </p>
+                  <p className="text-xs text-[#5C6873]">
+                    Direct-to-MinIO presigned upload (JPEG, PNG, WebP, MP4,
+                    WebM, MOV)
+                  </p>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#34495E]">
-                    Photo / Video File
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-                    onChange={(e) =>
-                      setSelectedFile(e.target.files?.[0] ?? null)
-                    }
-                    className="block w-full text-xs text-[#252B32]"
+                <select
+                  value={stageSelect}
+                  onChange={(e) =>
+                    setStageSelect(e.target.value as ConditionStage)
+                  }
+                  className="rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] px-3 py-1.5 text-xs font-semibold text-[#172B40]"
+                >
+                  <option value="PRE_HANDOVER">Stage: PRE_HANDOVER</option>
+                  <option value="POST_RETURN">Stage: POST_RETURN</option>
+                </select>
+              </div>
+
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#C6CDD4] bg-[#F8FAFB] p-5 text-center transition hover:border-[#172B40]">
+                <UploadCloudIcon size={24} className="text-[#34495E]" />
+                <span className="mt-2 text-xs font-semibold text-[#172B40]">
+                  {selectedFile
+                    ? `Selected: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`
+                    : "Click to choose condition photo or short video"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                  onChange={(e) =>
+                    setSelectedFile(e.target.files?.[0] ?? null)
+                  }
+                  className="hidden"
+                />
+              </label>
+
+              {localFilePreview && (
+                <div className="overflow-hidden rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={localFilePreview}
+                    alt="Selected local preview"
+                    className="mx-auto max-h-40 rounded object-contain"
                   />
                 </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Input
                   label="Item Condition Notes"
                   value={conditionNotes}
@@ -572,9 +689,11 @@ export function EvidenceDisputesPanel({
                   placeholder="Angle / overview note"
                 />
               </div>
+
               {uploadStatusText && (
-                <p className="text-xs text-[#D99A36]">{uploadStatusText}</p>
+                <Alert tone="info">{uploadStatusText}</Alert>
               )}
+
               <Button
                 type="submit"
                 variant="primary"
@@ -589,24 +708,36 @@ export function EvidenceDisputesPanel({
 
       <Card
         title="Post-Rental Reviews"
-        subtitle="Available only after Rental reaches RETURNED; moderation supported"
+        subtitle="Available after Rental reaches RETURNED; reported reviews go to Admin Moderation"
       >
-        <div className="space-y-3">
+        <div className="space-y-4">
           {canReview && (
             <form
               onSubmit={handleSubmitReview}
-              className="space-y-3 rounded border border-[#DCE1E5] bg-[#F2F4F5] p-3"
+              className="space-y-4 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4"
             >
-              <div className="grid gap-2 sm:grid-cols-4">
-                <Input
-                  label="Overall (1-5)"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={overallRating}
-                  onChange={(e) => setOverallRating(e.target.value)}
-                  required
-                />
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#34495E]">
+                  Overall Rating
+                </p>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((score) => (
+                    <button
+                      key={score}
+                      type="button"
+                      onClick={() => setOverallRating(String(score))}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                        Number(overallRating) >= score
+                          ? "border-[#D99A36] bg-[#D99A36]/20 text-[#8A5B12]"
+                          : "border-[#DCE1E5] bg-white text-[#5C6873]"
+                      }`}
+                    >
+                      <StarIcon size={13} /> {score}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
                 <Input
                   label="Condition (1-5)"
                   type="number"
@@ -616,7 +747,7 @@ export function EvidenceDisputesPanel({
                   onChange={(e) => setConditionRating(e.target.value)}
                 />
                 <Input
-                  label="Communication"
+                  label="Communication (1-5)"
                   type="number"
                   min={1}
                   max={5}
@@ -624,7 +755,7 @@ export function EvidenceDisputesPanel({
                   onChange={(e) => setCommunicationRating(e.target.value)}
                 />
                 <Input
-                  label="Punctuality"
+                  label="Punctuality (1-5)"
                   type="number"
                   min={1}
                   max={5}
@@ -636,7 +767,7 @@ export function EvidenceDisputesPanel({
                 label="Written Feedback"
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="Share rental experience"
+                placeholder="Share your honest rental experience"
                 required
               />
               <Button type="submit" variant="primary" disabled={acting}>
@@ -646,207 +777,245 @@ export function EvidenceDisputesPanel({
           )}
 
           {reviews.length === 0 ? (
-            <p className="text-xs text-[#5C6873]">
-              No reviews submitted for this rental yet.
-            </p>
+            <EmptyState
+              icon={<StarIcon size={20} />}
+              title="No Reviews Yet"
+              description="Reviews unlock once the rental item is verified as RETURNED."
+            />
           ) : (
-            reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="rounded border border-[#DCE1E5] bg-white p-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-[#172B40]">
-                    {rev.reviewer_name} ({rev.reviewer_role}) → {rev.overall_rating}
-                    /5 ★
-                  </span>
-                  <Badge tone="neutral">{rev.moderation_status}</Badge>
-                </div>
-                <p className="mt-1 text-[#252B32]">{rev.comment}</p>
-                {rev.reviewer_id !== user.id && (
-                  <div className="mt-2 flex flex-wrap items-end gap-2">
-                    <Input
-                      label="Report Reason"
-                      value={reportReasonInputs[rev.id] ?? ""}
-                      onChange={(e) =>
-                        setReportReasonInputs((prev) => ({
-                          ...prev,
-                          [rev.id]: e.target.value,
-                        }))
-                      }
-                      placeholder="Abuse / spam / policy violation"
-                    />
-                    <Button
-                      variant="outline"
-                      disabled={
-                        acting || !(reportReasonInputs[rev.id] ?? "").trim()
-                      }
-                      onClick={() =>
-                        void client
-                          .reportReview(
-                            rev.id,
-                            reportReasonInputs[rev.id] ?? "",
-                          )
-                          .then(() => {
+            <div className="space-y-3">
+              {reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-xl border border-[#DCE1E5] bg-white p-4 text-xs shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#172B40]">
+                      {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
+                      <span className="text-[#B57514]">
+                        {rev.overall_rating}/5 ★
+                      </span>
+                    </span>
+                    <Badge tone="neutral">{rev.moderation_status}</Badge>
+                  </div>
+                  <p className="mt-1.5 text-sm text-[#252B32]">{rev.comment}</p>
+                  {rev.reviewer_id !== user.id && (
+                    <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-[#F2F4F5] pt-3">
+                      <div className="min-w-[200px] flex-1">
+                        <Input
+                          label="Report Reason"
+                          value={reportReasonInputs[rev.id] ?? ""}
+                          onChange={(e) =>
                             setReportReasonInputs((prev) => ({
                               ...prev,
-                              [rev.id]: "",
-                            }));
-                            setNotice("Review reported for Admin moderation.");
-                            return loadAll();
-                          })
-                          .catch((e) =>
-                            setError(
-                              e instanceof Error
-                                ? e.message
-                                : "Failed to report review.",
-                            ),
-                          )
-                      }
-                    >
-                      Report Review
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ))
+                              [rev.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Abuse / spam / policy violation"
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          acting || !(reportReasonInputs[rev.id] ?? "").trim()
+                        }
+                        onClick={() =>
+                          void client
+                            .reportReview(
+                              rev.id,
+                              reportReasonInputs[rev.id] ?? "",
+                            )
+                            .then(() => {
+                              setReportReasonInputs((prev) => ({
+                                ...prev,
+                                [rev.id]: "",
+                              }));
+                              setNotice("Review reported for Admin moderation.");
+                              return loadAll();
+                            })
+                            .catch((e) =>
+                              setError(
+                                e instanceof Error
+                                  ? e.message
+                                  : "Failed to report review.",
+                              ),
+                            )
+                        }
+                      >
+                        Report Review
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </Card>
 
       <Card
         title="Disputes & Case Thread"
-        subtitle={`Structured disputes tied to ${rental.rental_code} and condition evidence`}
+        subtitle={`Structured issue resolution linked to ${rental.rental_code} and condition evidence`}
       >
-        <div className="space-y-4">
-          {disputes.map((dsp) => (
-            <div
-              key={dsp.id}
-              className="rounded-md border border-[#DCE1E5] bg-[#F2F4F5] p-3 text-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[#172B40]">
-                  {dsp.dispute_code} • {dsp.category} — {dsp.title}
-                </span>
-                <Badge
-                  tone={
-                    dsp.status === "RESOLVED"
-                      ? "success"
-                      : dsp.status === "REJECTED" || dsp.status === "CLOSED"
-                        ? "neutral"
-                        : "accent"
-                  }
+        <div className="space-y-5">
+          {disputes.length === 0 ? (
+            <EmptyState
+              icon={<ShieldCheckIcon size={20} />}
+              title="No Disputes Filed"
+              description="Everything running smoothly? If damage, missing components, or handover issues arise, open a dispute case below."
+            />
+          ) : (
+            <div className="space-y-4">
+              {disputes.map((dsp) => (
+                <div
+                  key={dsp.id}
+                  className="rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-4 text-xs"
                 >
-                  {dsp.status}
-                </Badge>
-              </div>
-              <p className="mt-1 text-[#252B32]">{dsp.description}</p>
-              {dsp.additional_info_prompt && (
-                <p className="mt-2 rounded bg-white p-2 text-[#8A5B12]">
-                  Admin requested additional info (
-                  {dsp.additional_info_requested_from ?? "PARTICIPANTS"}):{" "}
-                  {dsp.additional_info_prompt}
-                </p>
-              )}
-              {dsp.resolution_summary && (
-                <p className="mt-2 rounded bg-white p-2 text-[#1E7E4E]">
-                  Resolution Decision: {dsp.resolution_summary}
-                </p>
-              )}
-              <p className="mt-2 text-[#5C6873]">
-                Attached Evidence: {dsp.evidence_links.length} item(s)
-              </p>
-
-              <div className="mt-2 space-y-1">
-                {dsp.messages.map((m) => (
-                  <div key={m.id} className="rounded bg-white px-2 py-1.5">
-                    <span className="font-semibold text-[#172B40]">
-                      [{m.sender_role}]
-                    </span>{" "}
-                    <span>{m.message_text}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#172B40]">
+                      {dsp.dispute_code} • {dsp.category} — {dsp.title}
+                    </span>
+                    <Badge
+                      tone={
+                        dsp.status === "RESOLVED"
+                          ? "success"
+                          : dsp.status === "REJECTED" ||
+                              dsp.status === "CLOSED"
+                            ? "neutral"
+                            : "accent"
+                      }
+                    >
+                      {dsp.status}
+                    </Badge>
                   </div>
-                ))}
-              </div>
+                  <p className="mt-1.5 text-sm text-[#252B32]">
+                    {dsp.description}
+                  </p>
+                  {dsp.additional_info_prompt && (
+                    <Alert tone="info" className="mt-3">
+                      Admin requested additional info (
+                      {dsp.additional_info_requested_from ?? "PARTICIPANTS"}):{" "}
+                      {dsp.additional_info_prompt}
+                    </Alert>
+                  )}
+                  {dsp.resolution_summary && (
+                    <Alert tone="success" className="mt-3">
+                      Resolution Decision: {dsp.resolution_summary}
+                    </Alert>
+                  )}
+                  <p className="mt-2 font-medium text-[#5C6873]">
+                    Attached Evidence: {dsp.evidence_links.length} item(s)
+                  </p>
 
-              {dsp.status !== "CLOSED" && dsp.status !== "REJECTED" && (
-                <div className="mt-3 space-y-2">
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Input
-                      label="Message"
-                      value={disputeMessageInputs[dsp.id] ?? ""}
-                      onChange={(e) =>
-                        setDisputeMessageInputs((prev) => ({
-                          ...prev,
-                          [dsp.id]: e.target.value,
-                        }))
-                      }
-                      placeholder="Reply on dispute thread"
-                    />
-                    <Button
-                      variant="primary"
-                      disabled={
-                        acting || !(disputeMessageInputs[dsp.id] ?? "").trim()
-                      }
-                      onClick={() =>
-                        void client
-                          .postDisputeMessage(
-                            dsp.id,
-                            disputeMessageInputs[dsp.id] ?? "",
-                          )
-                          .then(() => {
-                            setDisputeMessageInputs((prev) => ({
+                  {dsp.messages.length > 0 && (
+                    <div className="mt-3 space-y-1.5">
+                      {dsp.messages.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-start gap-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2"
+                        >
+                          <MessageSquareIcon
+                            size={13}
+                            className="mt-0.5 text-[#34495E]"
+                          />
+                          <div>
+                            <span className="font-semibold text-[#172B40]">
+                              [{m.sender_role}]
+                            </span>{" "}
+                            <span className="text-[#252B32]">
+                              {m.message_text}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {dsp.status !== "CLOSED" && dsp.status !== "REJECTED" && (
+                    <div className="mt-4 space-y-3 border-t border-[#DCE1E5] pt-3">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="min-w-[200px] flex-1">
+                          <Input
+                            label="Reply on Dispute Thread"
+                            value={disputeMessageInputs[dsp.id] ?? ""}
+                            onChange={(e) =>
+                              setDisputeMessageInputs((prev) => ({
+                                ...prev,
+                                [dsp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Write reply for Admin & counterparty..."
+                          />
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={
+                            acting ||
+                            !(disputeMessageInputs[dsp.id] ?? "").trim()
+                          }
+                          onClick={() =>
+                            void client
+                              .postDisputeMessage(
+                                dsp.id,
+                                disputeMessageInputs[dsp.id] ?? "",
+                              )
+                              .then(() => {
+                                setDisputeMessageInputs((prev) => ({
+                                  ...prev,
+                                  [dsp.id]: "",
+                                }));
+                                return loadAll();
+                              })
+                              .catch((e) =>
+                                setError(
+                                  e instanceof Error
+                                    ? e.message
+                                    : "Failed to send message.",
+                                ),
+                              )
+                          }
+                        >
+                          Send Message
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                          onChange={(e) =>
+                            setAppendFiles((prev) => ({
                               ...prev,
-                              [dsp.id]: "",
-                            }));
-                            return loadAll();
-                          })
-                          .catch((e) =>
-                            setError(
-                              e instanceof Error
-                                ? e.message
-                                : "Failed to send message.",
-                            ),
-                          )
-                      }
-                    >
-                      Send Message
-                    </Button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-                      onChange={(e) =>
-                        setAppendFiles((prev) => ({
-                          ...prev,
-                          [dsp.id]: e.target.files?.[0] ?? null,
-                        }))
-                      }
-                      className="text-xs text-[#252B32]"
-                    />
-                    <Button
-                      variant="outline"
-                      disabled={acting || !appendFiles[dsp.id]}
-                      onClick={() => void handleAppendDisputeEvidence(dsp)}
-                    >
-                      Upload Append-Only Evidence
-                    </Button>
-                  </div>
+                              [dsp.id]: e.target.files?.[0] ?? null,
+                            }))
+                          }
+                          className="text-xs text-[#252B32]"
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={acting || !appendFiles[dsp.id]}
+                          onClick={() => void handleAppendDisputeEvidence(dsp)}
+                        >
+                          Upload Append-Only Evidence
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
+              ))}
             </div>
-          ))}
+          )}
 
           <form
             onSubmit={handleOpenDispute}
-            className="space-y-3 rounded-md border border-[#DCE1E5] bg-white p-3"
+            className="space-y-4 rounded-xl border border-[#DCE1E5] bg-white p-4"
           >
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#172B40]">
-              Open a Dispute
-            </p>
+            <p className="text-sm font-bold text-[#172B40]">Open a Dispute</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#34495E]">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#34495E]">
                   Category
                 </label>
                 <select
@@ -854,7 +1023,7 @@ export function EvidenceDisputesPanel({
                   onChange={(e) =>
                     setDisputeCategory(e.target.value as DisputeCategory)
                   }
-                  className="w-full rounded-md border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
+                  className="w-full rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-sm text-[#252B32]"
                 >
                   {DISPUTE_CATEGORIES.map((cat) => (
                     <option key={cat.value} value={cat.value}>
@@ -879,15 +1048,17 @@ export function EvidenceDisputesPanel({
               required
             />
             {allUploadedEvidence.length > 0 && (
-              <div className="space-y-1 text-xs text-[#34495E]">
-                <p className="font-medium">Attach Existing Uploaded Evidence:</p>
+              <div className="space-y-1.5 text-xs text-[#34495E]">
+                <p className="font-semibold">
+                  Attach Existing Uploaded Evidence:
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {allUploadedEvidence.map((ev) => {
                     const checked = selectedEvidenceIds.includes(ev.id);
                     return (
                       <label
                         key={ev.id}
-                        className="inline-flex items-center gap-1 rounded border border-[#DCE1E5] px-2 py-1"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#DCE1E5] bg-[#F8FAFB] px-2.5 py-1.5"
                       >
                         <input
                           type="checkbox"

@@ -3,13 +3,27 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Alert,
+  ArrowRightIcon,
   Badge,
   Button,
   Card,
+  CardSkeletonGrid,
+  CheckCircleIcon,
+  ClockIcon,
+  EmptyState,
   HandoverVerificationCard,
   Input,
+  MapPinIcon,
+  PackageIcon,
   ProtectedAuthShell,
+  RefreshIcon,
+  ShieldCheckIcon,
+  StatCard,
+  StatusTimeline,
+  TruckIcon,
+  UserIcon,
   useAuth,
+  type TimelineStep,
 } from "@anytime/design-system";
 import type {
   DeliveryJob,
@@ -261,131 +275,210 @@ function DeliveryPartnerDashboard() {
     }
   }
 
+  function buildDeliverySteps(job: DeliveryJob): TimelineStep[] {
+    const failedOrCancelled =
+      job.status === "FAILED" || job.status === "CANCELLED";
+    const order = [
+      "ACCEPTED",
+      "PARTNER_TO_PICKUP",
+      "ITEM_COLLECTED",
+      "IN_TRANSIT",
+    ];
+    const doneFinal =
+      job.status === "DELIVERED" || job.status === "RETURNED_TO_ORIGIN";
+    const idx = doneFinal ? 99 : order.indexOf(job.status);
+
+    const makeStatus = (
+      stepIdx: number,
+    ): "done" | "current" | "upcoming" | "error" => {
+      if (failedOrCancelled) return stepIdx === 0 ? "done" : "error";
+      if (idx > stepIdx) return "done";
+      if (idx === stepIdx) return "current";
+      return "upcoming";
+    };
+
+    return [
+      { key: "acc", label: "Accepted", status: makeStatus(0) },
+      { key: "pickup", label: "To Pickup", status: makeStatus(1) },
+      { key: "collect", label: "Collected", status: makeStatus(2) },
+      { key: "transit", label: "In Transit", status: makeStatus(3) },
+      {
+        key: "done",
+        label:
+          job.leg_type === "RETURN" ? "Returned" : "Delivered",
+        status: failedOrCancelled
+          ? "error"
+          : doneFinal
+            ? "done"
+            : "upcoming",
+      },
+    ];
+  }
+
   return (
     <div className="space-y-6">
-      <Card
-        title="Partner Status & Availability"
-        subtitle={`Account: ${user.email} • Service Area: ${
-          partner?.service_area ?? "N/A"
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 rounded-2xl border border-[#DCE1E5] bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={approvalTone}>
-              STATUS: {partner?.approval_status ?? "UNKNOWN"}
+              PARTNER STATUS: {partner?.approval_status ?? "UNKNOWN"}
             </Badge>
             <Badge tone={partner?.is_available ? "success" : "neutral"}>
-              AVAILABILITY: {partner?.is_available ? "ONLINE" : "OFFLINE"}
+              {partner?.is_available ? "ONLINE & ACCEPTING" : "OFFLINE"}
             </Badge>
           </div>
+          <h1 className="pt-1 text-xl font-bold tracking-tight text-[#172B40]">
+            Delivery Partner Dispatch Console
+          </h1>
+          <p className="text-xs text-[#5C6873]">
+            {user.email} • Service Area: {partner?.service_area ?? "N/A"} •
+            Vehicle: {partner?.vehicle_type ?? "Unset"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="outline"
+            variant={partner?.is_available ? "outline" : "accent"}
             disabled={acting}
             onClick={() => void toggleAvailability()}
           >
             {partner?.is_available ? "Go Offline" : "Go Online"}
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => void loadDeliveryData()}
+          >
+            <RefreshIcon size={14} /> Refresh
+          </Button>
         </div>
-        {partner?.rejection_reason && (
-          <Alert tone="error" className="mt-3">
-            Note from Admin: {partner.rejection_reason}
-          </Alert>
-        )}
-      </Card>
+      </div>
+
+      {partner?.rejection_reason && (
+        <Alert tone="error">Note from Admin: {partner.rejection_reason}</Alert>
+      )}
 
       {isApproved && summary && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-          <Card title="Available">
-            <p className="text-xl font-bold text-[#172B40]">
-              {summary.available_jobs_count}
-            </p>
-          </Card>
-          <Card title="Assigned">
-            <p className="text-xl font-bold text-[#172B40]">
-              {summary.assigned_jobs_count}
-            </p>
-          </Card>
-          <Card title="Active">
-            <p className="text-xl font-bold text-[#D99A36]">
-              {summary.active_jobs_count}
-            </p>
-          </Card>
-          <Card title="Completed">
-            <p className="text-xl font-bold text-[#1E7E4E]">
-              {summary.completed_jobs_count}
-            </p>
-          </Card>
-          <Card title="Failed / Cancelled">
-            <p className="text-xl font-bold text-[#34495E]">
-              {summary.cancelled_or_failed_jobs_count}
-            </p>
-          </Card>
-          <Card title="Recorded Fees">
-            <p className="text-xl font-bold text-[#172B40]">
-              ₹{(summary.recorded_completed_fees_paise / 100).toFixed(0)}
-            </p>
-          </Card>
+          <StatCard
+            label="Available"
+            value={summary.available_jobs_count}
+            tone="primary"
+            icon={<PackageIcon size={17} />}
+          />
+          <StatCard
+            label="Assigned"
+            value={summary.assigned_jobs_count}
+            tone="primary"
+            icon={<ClockIcon size={17} />}
+          />
+          <StatCard
+            label="Active"
+            value={summary.active_jobs_count}
+            tone="accent"
+            icon={<TruckIcon size={17} />}
+          />
+          <StatCard
+            label="Completed"
+            value={summary.completed_jobs_count}
+            tone="success"
+            icon={<CheckCircleIcon size={17} />}
+          />
+          <StatCard
+            label="Failed / Cancel"
+            value={summary.cancelled_or_failed_jobs_count}
+            tone="neutral"
+            icon={<ShieldCheckIcon size={17} />}
+          />
+          <StatCard
+            label="Recorded Fees"
+            value={`₹${(summary.recorded_completed_fees_paise / 100).toFixed(0)}`}
+            tone="success"
+            icon={<TruckIcon size={17} />}
+          />
         </div>
       )}
 
-      <nav className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE1E5] pb-4">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={tab === "AVAILABLE" ? "primary" : "outline"}
-            onClick={() => setTab("AVAILABLE")}
-          >
-            Available Jobs
-          </Button>
-          <Button
-            variant={tab === "MY_JOBS" ? "primary" : "outline"}
-            onClick={() => setTab("MY_JOBS")}
-          >
-            My Jobs ({myJobs.length})
-          </Button>
-          <Button
-            variant={tab === "PROFILE" ? "primary" : "outline"}
-            onClick={() => setTab("PROFILE")}
-          >
-            Profile & Service Area
-          </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE1E5] bg-white p-2.5 shadow-card">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              {
+                key: "AVAILABLE",
+                label: "Available Pool",
+                icon: <PackageIcon size={15} />,
+              },
+              {
+                key: "MY_JOBS",
+                label: `My Assigned Jobs (${myJobs.length})`,
+                icon: <TruckIcon size={15} />,
+              },
+              {
+                key: "PROFILE",
+                label: "Profile & Area",
+                icon: <UserIcon size={15} />,
+              },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                tab === item.key
+                  ? "bg-[#172B40] text-white shadow-xs"
+                  : "text-[#34495E] hover:bg-[#F2F4F5] hover:text-[#172B40]"
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
         </div>
-        <Button variant="outline" onClick={() => void loadDeliveryData()}>
-          Refresh
-        </Button>
-      </nav>
+      </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
       {!isApproved && tab !== "PROFILE" && (
-        <Card title="Approval Required">
-          <p className="text-sm text-[#34495E]">
-            Only APPROVED partners can view and accept delivery jobs. Keep your
-            profile and verification reference updated while Admin reviews your
-            application.
-          </p>
-        </Card>
+        <EmptyState
+          icon={<ShieldCheckIcon size={22} />}
+          title="Partner Approval Required"
+          description="Only APPROVED delivery partners can inspect and accept delivery legs. Keep your vehicle details and verification reference current while Admin reviews your application."
+          action={
+            <Button variant="primary" onClick={() => setTab("PROFILE")}>
+              Review Partner Profile
+            </Button>
+          }
+        />
       )}
 
       {isApproved && tab === "AVAILABLE" && (
         <div className="space-y-4">
           {loading ? (
-            <Card title="Loading available jobs">
-              <p className="text-sm text-[#5C6873]">Checking dispatch queue...</p>
-            </Card>
+            <CardSkeletonGrid
+              count={4}
+              columnsClass="grid gap-4 md:grid-cols-2"
+            />
           ) : !partner?.is_available ? (
-            <Card title="You are Offline">
-              <p className="text-sm text-[#5C6873]">
-                Switch availability ON to see open jobs in {partner?.service_area}.
-              </p>
-            </Card>
+            <EmptyState
+              icon={<ClockIcon size={22} />}
+              title="You Are Currently Offline"
+              description={`Switch your availability ON above to view and claim open delivery jobs in ${partner?.service_area}.`}
+              action={
+                <Button
+                  variant="accent"
+                  disabled={acting}
+                  onClick={() => void toggleAvailability()}
+                >
+                  Go Online Now
+                </Button>
+              }
+            />
           ) : availableJobs.length === 0 ? (
-            <Card title="No Open Jobs in Your Service Area">
-              <p className="text-sm text-[#5C6873]">
-                No pending {partner?.service_area} delivery legs are currently
-                ready for acceptance.
-              </p>
-            </Card>
+            <EmptyState
+              icon={<PackageIcon size={22} />}
+              title="No Open Jobs in Your Service Area"
+              description={`No pending ${partner?.service_area} delivery legs are currently ready for acceptance.`}
+            />
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {availableJobs.map((job) => (
@@ -393,22 +486,36 @@ function DeliveryPartnerDashboard() {
                   key={job.id}
                   title={`${job.job_code} • ${job.leg_type} LEG`}
                   subtitle={`Rental ID: ${job.rental_code} • ${job.city}`}
+                  headerExtra={<Badge tone="accent">{job.status}</Badge>}
                 >
-                  <p className="text-lg font-bold text-[#172B40]">
-                    Fee: ₹{(job.delivery_fee_paise / 100).toFixed(0)}
-                  </p>
-                  <p className="mt-1 text-xs text-[#5C6873]">
-                    Route: {job.origin_neighborhood ?? job.city} →{" "}
-                    {job.destination_neighborhood ?? job.city}
-                    {job.estimated_distance_km !== null &&
-                    job.estimated_distance_km !== undefined
-                      ? ` (~${job.estimated_distance_km} km)`
-                      : ""}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Badge tone="accent">{job.status}</Badge>
+                  <div className="flex items-baseline justify-between rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5C6873]">
+                        Delivery Fee
+                      </p>
+                      <p className="text-xl font-bold text-[#172B40]">
+                        ₹{(job.delivery_fee_paise / 100).toFixed(0)}
+                      </p>
+                    </div>
+                    {job.estimated_distance_km != null && (
+                      <Badge tone="neutral">
+                        ~{job.estimated_distance_km} km est.
+                      </Badge>
+                    )}
                   </div>
-                  <div className="mt-4 flex gap-2">
+
+                  <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#DCE1E5] bg-white px-3 py-2 text-xs text-[#34495E]">
+                    <MapPinIcon size={14} className="text-[#172B40]" />
+                    <span className="truncate font-medium">
+                      {job.origin_neighborhood ?? job.city}
+                    </span>
+                    <ArrowRightIcon size={13} className="text-[#5C6873]" />
+                    <span className="truncate font-medium">
+                      {job.destination_neighborhood ?? job.city}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <Button
                       variant="accent"
                       disabled={acting}
@@ -419,7 +526,7 @@ function DeliveryPartnerDashboard() {
                         )
                       }
                     >
-                      Accept Job
+                      Accept Delivery Job
                     </Button>
                     {job.status === "OFFERED" && (
                       <Button
@@ -450,43 +557,62 @@ function DeliveryPartnerDashboard() {
       {isApproved && tab === "MY_JOBS" && (
         <div className="space-y-4">
           {myJobs.length === 0 ? (
-            <Card title="No Assigned Jobs">
-              <p className="text-sm text-[#5C6873]">
-                Accept an available job to start collection and delivery.
-              </p>
-            </Card>
+            <EmptyState
+              icon={<TruckIcon size={22} />}
+              title="No Assigned Delivery Jobs"
+              description="Accept a job from the Available Pool to unlock exact addresses, live GPS streaming, and In-App Handover verification."
+              action={
+                <Button variant="primary" onClick={() => setTab("AVAILABLE")}>
+                  Browse Available Pool
+                </Button>
+              }
+            />
           ) : (
             myJobs.map((job) => (
               <Card
                 key={job.id}
-                title={`${job.job_code} (${job.leg_type})`}
-                subtitle={`Rental ID: ${job.rental_code} • Fee: ₹${(
+                title={`${job.job_code} (${job.leg_type} LEG)`}
+                subtitle={`Rental ID: ${job.rental_code} • Agreed Delivery Fee: ₹${(
                   job.delivery_fee_paise / 100
                 ).toFixed(0)}`}
-              >
-                <div className="flex flex-wrap items-center gap-2">
+                headerExtra={
                   <Badge
                     tone={
                       job.status === "DELIVERED" ||
                       job.status === "RETURNED_TO_ORIGIN"
                         ? "success"
                         : job.status === "FAILED" || job.status === "CANCELLED"
-                          ? "neutral"
+                          ? "danger"
                           : "accent"
                     }
                   >
                     {job.status}
                   </Badge>
-                </div>
+                }
+              >
+                <StatusTimeline
+                  steps={buildDeliverySteps(job)}
+                  className="mb-4 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5"
+                />
 
                 {job.origin_address && job.destination_address && (
-                  <div className="mt-3 rounded bg-[#F2F4F5] p-3 text-xs text-[#252B32]">
-                    <p>
-                      <strong>Pickup:</strong> {job.origin_address}
-                    </p>
-                    <p className="mt-1">
-                      <strong>Dropoff:</strong> {job.destination_address}
-                    </p>
+                  <div className="grid gap-2.5 rounded-xl border border-[#DCE1E5] bg-[#F8FAFB] p-3.5 text-xs text-[#252B32] sm:grid-cols-2">
+                    <div>
+                      <p className="font-semibold uppercase tracking-wide text-[#5C6873]">
+                        Pickup Address
+                      </p>
+                      <p className="mt-0.5 font-medium text-[#172B40]">
+                        {job.origin_address}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-semibold uppercase tracking-wide text-[#5C6873]">
+                        Dropoff Destination
+                      </p>
+                      <p className="mt-0.5 font-medium text-[#172B40]">
+                        {job.destination_address}
+                      </p>
+                    </div>
                   </div>
                 )}
 
