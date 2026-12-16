@@ -49,6 +49,7 @@ export default function ProductDetailPage() {
 
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [imgFailed, setImgFailed] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [reqStartAt, setReqStartAt] = useState("");
@@ -210,14 +211,14 @@ export default function ProductDetailPage() {
   return (
     <div className="min-h-screen bg-[#FFF9E8] text-[#242424]">
       <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-4">
             <Link href="/">
-              <AnytimeLogo subtitle="Rent what you need." size="sm" />
+              <AnytimeLogo size="sm" />
             </Link>
             <Link
               href="/?tab=DISCOVERY"
-              className="text-xs font-semibold text-[#737373] hover:text-[#242424]"
+              className="rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-1.5 text-xs font-semibold text-[#242424] hover:border-[#D99B00]"
             >
               ← Back to Discovery
             </Link>
@@ -252,7 +253,7 @@ export default function ProductDetailPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:px-6 lg:py-8">
+      <main className="mx-auto max-w-[1440px] space-y-8 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {loading ? (
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-7">
@@ -280,23 +281,57 @@ export default function ProductDetailPage() {
             <div className="grid items-start gap-8 lg:grid-cols-12">
               {/* Left Column: Gallery, Details, Attributes, Map, Reviews */}
               <div className="space-y-6 lg:col-span-7">
-                <div className="overflow-hidden rounded-3xl border border-[#EAEAEA] bg-white p-3 shadow-card">
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#FFF9E8]">
+                <nav
+                  aria-label="Breadcrumb"
+                  className="flex flex-wrap items-center gap-1.5 text-xs text-[#737373]"
+                >
+                  <Link href="/" className="font-medium hover:text-[#242424]">
+                    Marketplace
+                  </Link>
+                  <span>/</span>
+                  <Link
+                    href="/?tab=DISCOVERY"
+                    className="font-medium hover:text-[#242424]"
+                  >
+                    {item.category}
+                  </Link>
+                  {item.subcategory_name && (
+                    <>
+                      <span>/</span>
+                      <span className="font-semibold text-[#242424]">
+                        {item.subcategory_name}
+                      </span>
+                    </>
+                  )}
+                </nav>
+
+                <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white p-3">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#FFF9E8]">
                     {resolvedCover ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={resolvedCover}
-                        alt={item.title}
-                        onError={() => setImgFailed(true)}
-                        className="h-full w-full object-cover"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setLightboxOpen(true)}
+                        className="group relative h-full w-full text-left focus:outline-none"
+                        title="Expand image"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={resolvedCover}
+                          alt={item.title}
+                          onError={() => setImgFailed(true)}
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                        />
+                        <span className="absolute bottom-3 right-3 rounded-full bg-[#242424]/80 px-3 py-1 text-[11px] font-semibold text-white">
+                          View photo {activePhotoIdx + 1} of {images.length}
+                        </span>
+                      </button>
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#737373]">
-                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF1BD] text-[#242424]">
-                          <CameraIcon size={26} />
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E9AD16]/40 bg-[#FFF1BD] text-[#737373]">
+                          <CameraIcon size={22} />
                         </div>
-                        <p className="text-sm font-medium">
-                          Owner has not uploaded listing photos yet
+                        <p className="text-xs font-medium">
+                          No listing photos added by owner yet
                         </p>
                       </div>
                     )}
@@ -791,6 +826,49 @@ export default function ProductDetailPage() {
           </>
         )}
       </main>
+
+      <Modal
+        open={lightboxOpen && Boolean(resolvedCover)}
+        onClose={() => setLightboxOpen(false)}
+        title={item?.title ?? "Product Photo"}
+        maxWidth="2xl"
+      >
+        {resolvedCover && (
+          <div className="space-y-3">
+            <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFF9E8]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={resolvedCover}
+                alt={item?.title ?? "Product photo"}
+                className="max-h-[70vh] w-full object-contain"
+              />
+            </div>
+            {images.length > 1 && (
+              <div className="flex justify-center gap-2">
+                {images.map((m, idx) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setActivePhotoIdx(idx)}
+                    className={`h-12 w-16 overflow-hidden rounded-lg border ${
+                      idx === activePhotoIdx
+                        ? "border-[#D99B00] ring-2 ring-[#F5C542]"
+                        : "border-[#EAEAEA] opacity-70"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={client.resolveMediaUrl(m.media_url)}
+                      alt={`Thumbnail ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={authModalOpen}

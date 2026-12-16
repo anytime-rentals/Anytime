@@ -49,6 +49,7 @@ export function AnytimeMap({
   onSelectRef.current = onSelectLocation;
 
   const [mapReady, setMapReady] = useState(false);
+  const [mapMountedCount, setMapMountedCount] = useState(0);
   const [mapError, setMapError] = useState<string | null>(null);
 
   const resolvedTileUrl = useMemo(
@@ -90,6 +91,10 @@ export function AnytimeMap({
             }
           ).default ?? maplibreModule;
         mlRef.current = maplibregl;
+
+        if (typeof maplibregl.setWorkerUrl === "function") {
+          maplibregl.setWorkerUrl("/maplibre-gl-worker.js");
+        }
 
         const map = new maplibregl.Map({
           container: containerRef.current,
@@ -147,6 +152,7 @@ export function AnytimeMap({
         });
 
         mapRef.current = map;
+        setMapMountedCount((c) => c + 1);
       } catch (err) {
         if (!cancelled) {
           setMapError(
@@ -158,8 +164,19 @@ export function AnytimeMap({
       }
     })();
 
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            mapRef.current?.resize();
+          })
+        : null;
+    if (resizeObserver) {
+      resizeObserver.observe(container);
+    }
+
     return () => {
       cancelled = true;
+      resizeObserver?.disconnect();
       for (const m of markerRefs.current) m.remove();
       markerRefs.current = [];
       if (mapRef.current) {
@@ -312,6 +329,7 @@ export function AnytimeMap({
       });
     }
   }, [
+    mapMountedCount,
     mapReady,
     markers,
     resolvedCenter,

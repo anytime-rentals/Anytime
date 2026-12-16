@@ -110,9 +110,11 @@ export function AuthPanel({
       }
       subtitle={
         subtitleOverride ??
-        (allowRegistration
-          ? "One unified Anytime account works for both Renting and Listing"
-          : "Restricted access — sign in with an authorized account")
+        (registrationType === "DELIVERY_PARTNER"
+          ? "Manage optional pickup and return transport jobs, live GPS tracking, and handover codes"
+          : allowRegistration
+            ? "One unified Anytime account works for both Renting and Listing"
+            : "Restricted internal portal — sign in with an authorized account")
       }
     >
       <div className="mb-4 flex flex-wrap gap-2">
@@ -269,7 +271,7 @@ export function AuthPanel({
           {submitting
             ? "Submitting..."
             : mode === "LOGIN"
-              ? "Sign In"
+              ? `Continue to ${appName}`
               : mode === "REGISTER"
                 ? "Create Account"
                 : resetToken.trim()

@@ -173,6 +173,33 @@ export const ChevronRightIcon = createIcon(
   <path d="m9 18 6-6-6-6" />,
 );
 
+export const ChevronLeftIcon = createIcon(
+  <path d="m15 18-6-6 6-6" />,
+);
+
+export const ChevronUpIcon = createIcon(
+  <path d="m18 15-6-6-6 6" />,
+);
+
+export const ChevronDownIcon = createIcon(
+  <path d="m6 9 6 6 6-6" />,
+);
+
+export const MenuIcon = createIcon(
+  <>
+    <line x1="4" x2="20" y1="6" y2="6" />
+    <line x1="4" x2="20" y1="12" y2="12" />
+    <line x1="4" x2="20" y1="18" y2="18" />
+  </>,
+);
+
+export const ArrowUpDownIcon = createIcon(
+  <>
+    <path d="m7 15 5 5 5-5" />
+    <path d="m7 9 5-5 5 5" />
+  </>,
+);
+
 export const UploadCloudIcon = createIcon(
   <>
     <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />

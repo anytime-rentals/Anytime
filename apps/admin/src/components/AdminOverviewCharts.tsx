@@ -36,12 +36,12 @@ function BarRow({
           <span className="font-normal text-[#737373]">({pct}%)</span>
         </span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[#FFF9E8]">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${colorClass}`}
-          style={{ width: `${count > 0 ? Math.max(4, pct) : 0}%` }}
-        />
-      </div>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-[#FFF9E8]">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${colorClass}`}
+            style={{ width: `${count > 0 ? Math.max(4, pct) : 0}%` }}
+          />
+        </div>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   AnytimeMap,
   Badge,
   Button,
+  CameraIcon,
   Card,
   CardSkeletonGrid,
   CategoryIcon,
@@ -19,6 +20,7 @@ import {
   SearchIcon,
   SlidersIcon,
   TruckIcon,
+  XIcon,
   useAuth,
   type AnytimeMapMarker,
 } from "@anytime/design-system";
@@ -93,6 +95,12 @@ export function DiscoveryPanel({
   }, [initialCategoryId, initialSubcategoryId]);
 
   useEffect(() => {
+    if (preferredLocation && sortBy === "newest") {
+      setSortBy("distance");
+    }
+  }, [preferredLocation, sortBy]);
+
+  useEffect(() => {
     void client
       .getMapConfig()
       .then(setMapConfig)
@@ -142,7 +150,7 @@ export function DiscoveryPanel({
         start_at: startAt ? new Date(startAt).toISOString() : undefined,
         end_at: endAt ? new Date(endAt).toISOString() : undefined,
         sort: effectiveSort,
-        limit: 48,
+        limit: 60,
       });
       setItems(res.items);
       setTotal(res.total);
@@ -225,12 +233,20 @@ export function DiscoveryPanel({
     },
   }));
 
+  const selectedCoverUrl = (() => {
+    if (!selectedMapItem) return null;
+    const first = (selectedMapItem.media ?? []).find(
+      (m) => m.media_type === "IMAGE",
+    );
+    return first ? client.resolveMediaUrl(first.media_url) : null;
+  })();
+
   return (
-    <div className="space-y-6">
-      {/* Location Context Prompt / Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9AD16]/50 bg-[#FFF1BD]/55 px-4 py-3 text-xs">
+    <div className="space-y-5">
+      {/* Location Context Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E9AD16]/50 bg-[#FFF1BD]/55 px-4 py-2.5 text-xs">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F5C542] text-[#242424]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F5C542] text-[#242424]">
             <MapPinIcon size={15} />
           </div>
           {preferredLocation ? (
@@ -240,10 +256,9 @@ export function DiscoveryPanel({
               </p>
               <p className="text-[#737373]">
                 {preferredLocation.source === "manual"
-                  ? "Using your selected location"
-                  : "Using your permitted browser GPS coordinates"}{" "}
-                • Radius {radiusKm} km • Approximate public areas protect owner
-                privacy
+                  ? "Manual location active"
+                  : "Browser GPS active"}{" "}
+                • {radiusKm} km radius • Exact owner addresses hidden on public map
               </p>
             </div>
           ) : (
@@ -252,8 +267,8 @@ export function DiscoveryPanel({
                 Choose your location for nearby rentals
               </p>
               <p className="text-[#737373]">
-                Location permission is not active and no city is assumed. Search
-                your neighborhood or grant GPS permission to filter by distance.
+                No city is assumed automatically. Select a neighborhood or allow
+                browser GPS to sort by distance.
               </p>
             </div>
           )}
@@ -263,20 +278,20 @@ export function DiscoveryPanel({
         </Button>
       </div>
 
-      {/* Search & Category Ribbon */}
-      <section className="space-y-4 rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-card sm:p-5">
+      {/* Search & Filter Command Bar */}
+      <section className="space-y-3.5 rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-xs">
         <form onSubmit={handleSearchSubmit} className="grid gap-3 md:grid-cols-12">
           <div className="md:col-span-5">
             <Input
               label="Search Gear & Equipment"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="Camera, drill, bike, tent, mic..."
+              placeholder="Camera, PS5, drill, bike, tent, mic..."
             />
           </div>
           <div className="md:col-span-3">
             <Input
-              label="City Filter"
+              label="City"
               value={city}
               onChange={(e) => setCity(e.target.value)}
               placeholder="Filter by city name..."
@@ -305,23 +320,58 @@ export function DiscoveryPanel({
               <option value="price_desc">Price: High to Low</option>
             </select>
           </div>
-          <div className="flex items-end gap-2 md:col-span-2">
+          <div className="flex items-end md:col-span-2">
             <Button type="submit" variant="primary" className="w-full">
               <SearchIcon size={15} /> Search
             </Button>
           </div>
         </form>
 
-        {/* Hierarchical DB Category Pills */}
-        <div className="space-y-2.5">
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+        {/* Responsive Category Selector: clean dropdowns on < sm mobile to avoid clipped pills, scrollable chips on sm+ */}
+        <div className="grid gap-2 sm:hidden">
+          <select
+            aria-label="Filter by Category"
+            value={categoryId}
+            onChange={(e) => {
+              setCategoryId(e.target.value);
+              setSubcategoryId("");
+            }}
+            className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-2 text-sm font-semibold text-[#242424]"
+          >
+            <option value="">All {categories.length} Categories</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          {activeCategory && activeCategory.subcategories.length > 0 && (
+            <select
+              aria-label="Filter by Subcategory"
+              value={subcategoryId}
+              onChange={(e) => setSubcategoryId(e.target.value)}
+              className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+            >
+              <option value="">All {activeCategory.name}</option>
+              {activeCategory.subcategories.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="hidden space-y-2 sm:block">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 setCategoryId("");
                 setSubcategoryId("");
               }}
-              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                 categoryId === ""
                   ? "border-[#E9AD16] bg-[#F5C542] text-[#242424]"
                   : "border-[#EAEAEA] bg-[#FFF9E8] text-[#242424] hover:border-[#D99B00]"
@@ -339,13 +389,13 @@ export function DiscoveryPanel({
                     setCategoryId(cat.id);
                     setSubcategoryId("");
                   }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                     active
                       ? "border-[#E9AD16] bg-[#F5C542] text-[#242424]"
                       : "border-[#EAEAEA] bg-white text-[#242424] hover:border-[#D99B00] hover:bg-[#FFF9E8]"
                   }`}
                 >
-                  <CategoryIcon name={cat.icon_name} size={13} />
+                  <CategoryIcon name={cat.icon_name} size={12} />
                   <span>{cat.name}</span>
                 </button>
               );
@@ -353,27 +403,27 @@ export function DiscoveryPanel({
           </div>
 
           {activeCategory && activeCategory.subcategories.length > 0 && (
-            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto rounded-xl bg-[#FFF9E8] p-2">
-              <span className="shrink-0 pl-1 text-[11px] font-bold uppercase tracking-wider text-[#737373]">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#FFF9E8] p-2">
+              <span className="pl-1 text-[11px] font-bold uppercase tracking-wider text-[#737373]">
                 {activeCategory.name}:
               </span>
               <button
                 type="button"
                 onClick={() => setSubcategoryId("")}
-                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   subcategoryId === ""
                     ? "bg-[#242424] text-white"
                     : "bg-white text-[#242424] hover:bg-[#FFF1BD]"
                 }`}
               >
-                All {activeCategory.name}
+                All
               </button>
               {activeCategory.subcategories.map((sub) => (
                 <button
                   key={sub.id}
                   type="button"
                   onClick={() => setSubcategoryId(sub.id)}
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                     subcategoryId === sub.id
                       ? "bg-[#242424] text-white"
                       : "bg-white text-[#242424] hover:bg-[#FFF1BD]"
@@ -386,6 +436,7 @@ export function DiscoveryPanel({
           )}
         </div>
 
+        {/* Filter Drawer Controls + Split/List/Map Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEA] pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -394,18 +445,18 @@ export function DiscoveryPanel({
               onClick={() => setShowFilters((prev) => !prev)}
             >
               <SlidersIcon size={14} />
-              {showFilters ? "Hide Filters" : "Price, Dates & Delivery"}
+              {showFilters ? "Hide Filters" : "Price, Dates & Radius"}
             </Button>
             <Button
               variant={deliveryPickupOnly ? "accent" : "outline"}
               size="sm"
               onClick={() => setDeliveryPickupOnly((prev) => !prev)}
             >
-              <TruckIcon size={14} /> Delivery Pickup
+              <TruckIcon size={14} /> Delivery Available
             </Button>
             {hasAppliedFilters && (
               <Button variant="ghost" size="sm" onClick={handleClearFilters}>
-                Clear Applied Filters
+                <XIcon size={13} /> Clear Filters
               </Button>
             )}
           </div>
@@ -418,7 +469,7 @@ export function DiscoveryPanel({
             <button
               type="button"
               onClick={() => handleViewModeChange("SPLIT")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition ${
                 viewMode === "SPLIT"
                   ? "bg-[#F5C542] text-[#242424] shadow-xs"
                   : "text-[#737373] hover:text-[#242424]"
@@ -429,7 +480,7 @@ export function DiscoveryPanel({
             <button
               type="button"
               onClick={() => handleViewModeChange("LIST")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition ${
                 viewMode === "LIST"
                   ? "bg-[#F5C542] text-[#242424] shadow-xs"
                   : "text-[#737373] hover:text-[#242424]"
@@ -440,7 +491,7 @@ export function DiscoveryPanel({
             <button
               type="button"
               onClick={() => handleViewModeChange("MAP")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition ${
                 viewMode === "MAP"
                   ? "bg-[#F5C542] text-[#242424] shadow-xs"
                   : "text-[#737373] hover:text-[#242424]"
@@ -482,14 +533,14 @@ export function DiscoveryPanel({
               onChange={(e) => setEndAt(e.target.value)}
             />
             <Input
-              label="Search Radius (km)"
+              label="Radius (km)"
               type="number"
               min="1"
               max="500"
               value={radiusKm}
               onChange={(e) => setRadiusKm(e.target.value)}
               disabled={!preferredLocation}
-              hint={!preferredLocation ? "Select a location first" : undefined}
+              hint={!preferredLocation ? "Set a location first" : undefined}
             />
             <div className="flex flex-wrap gap-4 text-xs font-medium text-[#242424] sm:col-span-2 lg:col-span-5">
               <label className="inline-flex items-center gap-2">
@@ -522,8 +573,8 @@ export function DiscoveryPanel({
             : `${items.length} of ${total} active rental listing${total === 1 ? "" : "s"}`}
         </p>
         <p>
-          Approximate public neighborhoods shown on map; exact addresses unlock
-          after rental confirmation.
+          Public markers display approximate ~400m neighborhoods to protect owner
+          privacy.
         </p>
       </div>
 
@@ -552,8 +603,8 @@ export function DiscoveryPanel({
             <div
               className={
                 viewMode === "SPLIT"
-                  ? "grid gap-4 sm:grid-cols-2 lg:col-span-7"
-                  : "grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                  ? "grid gap-4 sm:grid-cols-2 lg:col-span-7 xl:grid-cols-3"
+                  : "grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
               }
             >
               {items.map((item) => (
@@ -577,7 +628,7 @@ export function DiscoveryPanel({
             >
               <Card
                 title="Interactive Map Discovery"
-                subtitle="Select any marker to preview approximate pickup area and rate"
+                subtitle="Select any marker pin to preview rate, photo, and open item"
               >
                 <AnytimeMap
                   tileUrl={mapConfig?.map_tile_url}
@@ -607,39 +658,51 @@ export function DiscoveryPanel({
                   }
                   heightClassName={
                     viewMode === "MAP"
-                      ? "h-[460px] sm:h-[560px]"
-                      : "h-[380px] lg:h-[520px]"
+                      ? "h-[460px] sm:h-[580px]"
+                      : "h-[360px] lg:h-[520px]"
                   }
                 />
               </Card>
 
               {selectedMapItem && (
-                <div className="rounded-2xl border border-[#E9AD16] bg-white p-4 shadow-card">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-3.5 rounded-2xl border border-[#D99B00] bg-white p-3.5 shadow-card">
+                  <div className="h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-[#FFF9E8]">
+                    {selectedCoverUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedCoverUrl}
+                        alt={selectedMapItem.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[#737373]">
+                        <CameraIcon size={20} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
                       <Badge tone="accent">
                         {selectedMapItem.subcategory_name ??
                           selectedMapItem.category}
                       </Badge>
-                      <h3 className="mt-1 truncate text-base font-bold text-[#242424]">
-                        {selectedMapItem.title}
-                      </h3>
-                      <p className="text-xs text-[#737373]">
-                        {selectedMapItem.neighborhood ?? selectedMapItem.city} •
-                        ₹{(selectedMapItem.daily_rate_paise / 100).toFixed(0)}
-                        /day • Deposit ₹
-                        {(selectedMapItem.security_deposit_paise / 100).toFixed(
-                          0,
-                        )}
-                      </p>
                     </div>
-                    <Link
-                      href={`/items/${selectedMapItem.id}`}
-                      className="inline-flex shrink-0 items-center rounded-xl bg-[#F5C542] px-4 py-2 text-xs font-bold text-[#242424] hover:bg-[#E9AD16]"
-                    >
-                      Open Product Page
-                    </Link>
+                    <h3 className="mt-1 truncate text-sm font-bold text-[#242424]">
+                      {selectedMapItem.title}
+                    </h3>
+                    <p className="text-xs text-[#737373]">
+                      {selectedMapItem.neighborhood ?? selectedMapItem.city} •{" "}
+                      <strong className="text-[#242424]">
+                        ₹{(selectedMapItem.daily_rate_paise / 100).toFixed(0)}/day
+                      </strong>
+                    </p>
                   </div>
+                  <Link
+                    href={`/items/${selectedMapItem.id}`}
+                    className="inline-flex shrink-0 items-center rounded-xl bg-[#F5C542] px-3.5 py-2 text-xs font-bold text-[#242424] hover:bg-[#E9AD16]"
+                  >
+                    Open Item
+                  </Link>
                 </div>
               )}
             </div>

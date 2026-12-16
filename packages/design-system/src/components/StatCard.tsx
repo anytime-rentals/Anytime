@@ -34,14 +34,14 @@ export function StatCard({
   icon,
 }: StatCardProps) {
   return (
-    <div className="rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-card transition hover:border-[#E9AD16]/60">
+    <div className="rounded-xl border border-[#EAEAEA] bg-white p-4 transition hover:border-[#D99B00]/50">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#737373]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
             {label}
           </p>
           <p
-            className={`mt-1.5 text-2xl font-bold tracking-tight ${valueToneClasses[tone]}`}
+            className={`mt-1.5 text-2xl font-bold tracking-tight tabular-nums ${valueToneClasses[tone]}`}
           >
             {value}
           </p>
@@ -49,7 +49,7 @@ export function StatCard({
         </div>
         {icon && (
           <div
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconBgClasses[tone]}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconBgClasses[tone]}`}
           >
             {icon}
           </div>

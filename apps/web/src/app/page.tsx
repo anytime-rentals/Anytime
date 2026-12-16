@@ -20,6 +20,7 @@ import {
   CheckCircleIcon,
   Input,
   MapPinIcon,
+  MenuIcon,
   MessageSquareIcon,
   Modal,
   PackageIcon,
@@ -28,6 +29,7 @@ import {
   ShieldCheckIcon,
   StatCard,
   UserIcon,
+  XIcon,
   useAuth,
 } from "@anytime/design-system";
 import type {
@@ -79,6 +81,7 @@ function MarketplaceShell() {
   const [focusedRentalId, setFocusedRentalId] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [headerQuery, setHeaderQuery] = useState("");
 
   const [categories, setCategories] = useState<CategoryNode[]>([]);
@@ -195,11 +198,11 @@ function MarketplaceShell() {
             lng: preferredLocation?.longitude,
             radius_km: preferredLocation ? 25 : undefined,
             sort: preferredLocation ? "distance" : "newest",
-            limit: 8,
+            limit: 16,
           })
           .catch(() => ({ items: [], total: 0 })),
         client
-          .discoverItems({ sort: "newest", limit: 12 })
+          .discoverItems({ sort: "newest", limit: 16 })
           .catch(() => ({ items: [], total: 0 })),
       ]);
       setCategories(cats);
@@ -370,61 +373,67 @@ function MarketplaceShell() {
 
   return (
     <div id="top" className="min-h-screen bg-[#FFF9E8] text-[#242424]">
-      {/* Marketplace Top Header */}
+      {/* Compact Sticky Marketplace Header */}
       <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <button
               type="button"
-              onClick={() => setTab("HOME")}
-              className="text-left focus:outline-none"
+              onClick={() => {
+                setTab("HOME");
+                setMobileMenuOpen(false);
+              }}
+              className="shrink-0 text-left focus:outline-none"
             >
-              <AnytimeLogo subtitle="Rent what you need." size="sm" />
+              <AnytimeLogo size="sm" />
             </button>
 
             <button
               type="button"
               onClick={() => setLocationModalOpen(true)}
-              className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-1.5 text-xs font-semibold text-[#242424] transition hover:border-[#D99B00]"
+              className="inline-flex max-w-[145px] items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#FFF9E8] px-2.5 py-1.5 text-xs font-semibold text-[#242424] transition hover:border-[#D99B00] sm:max-w-[220px] sm:px-3"
             >
               <MapPinIcon size={13} className="shrink-0 text-[#D99B00]" />
               <span className="truncate">
                 {preferredLocation
                   ? preferredLocation.city ?? preferredLocation.label
-                  : "Choose location"}
+                  : "Set location"}
               </span>
             </button>
           </div>
 
-          <form
-            onSubmit={handleHeaderSearchSubmit}
-            className="order-3 flex w-full items-center gap-2 md:order-2 md:max-w-sm lg:max-w-md"
-          >
-            <div className="relative flex-1">
-              <SearchIcon
-                size={15}
-                className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-              />
-              <input
-                value={headerQuery}
-                onChange={(e) => setHeaderQuery(e.target.value)}
-                placeholder="Search items to rent..."
-                aria-label="Header Search"
-                className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424] placeholder:text-[#737373] focus:border-[#D99B00] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <Button type="submit" variant="primary" size="sm">
-              Search
-            </Button>
-          </form>
+          {tab !== "HOME" && (
+            <form
+              onSubmit={handleHeaderSearchSubmit}
+              className="hidden flex-1 items-center gap-2 md:flex md:max-w-md lg:max-w-lg"
+            >
+              <div className="relative flex-1">
+                <SearchIcon
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
+                />
+                <input
+                  value={headerQuery}
+                  onChange={(e) => setHeaderQuery(e.target.value)}
+                  placeholder="Search rentals by keyword..."
+                  aria-label="Header Search"
+                  className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-1.5 pl-9 pr-3 text-sm text-[#242424] placeholder:text-[#737373] focus:border-[#D99B00] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <Button type="submit" variant="primary" size="sm">
+                Search
+              </Button>
+            </form>
+          )}
 
-          <div className="order-2 flex flex-wrap items-center gap-2 md:order-3">
+          {/* Desktop Navigation & Actions */}
+          <div className="hidden items-center gap-2 md:flex">
             <Button
               variant={tab === "DISCOVERY" ? "accent" : "ghost"}
               size="sm"
               onClick={() => setTab("DISCOVERY")}
             >
-              Browse Categories
+              Browse Map & Search
             </Button>
             <Button
               variant="outline"
@@ -435,7 +444,7 @@ function MarketplaceShell() {
             </Button>
 
             {user ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
                 {user.roles.includes("OWNER") &&
                   user.roles.includes("RENTER") && (
                     <Button
@@ -447,7 +456,7 @@ function MarketplaceShell() {
                         )
                       }
                     >
-                      {user.active_role} View
+                      {user.active_role}
                     </Button>
                   )}
                 <Button
@@ -468,12 +477,103 @@ function MarketplaceShell() {
               </Button>
             )}
           </div>
+
+          {/* Mobile Compact Action Bar */}
+          <div className="flex items-center gap-1.5 md:hidden">
+            {!user ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setAuthModalOpen(true)}
+              >
+                Sign In
+              </Button>
+            ) : (
+              <Button
+                variant="accent"
+                size="sm"
+                onClick={() =>
+                  void switchRole(
+                    user.active_role === "OWNER" ? "RENTER" : "OWNER",
+                  )
+                }
+              >
+                {user.active_role}
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle Menu"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAEAEA] bg-white text-[#242424]"
+            >
+              {mobileMenuOpen ? <XIcon size={16} /> : <MenuIcon size={16} />}
+            </button>
+          </div>
         </div>
 
-        {/* Workspace Secondary Bar when Signed In or Exploring */}
+        {/* Mobile Expandable Drawer */}
+        {mobileMenuOpen && (
+          <div className="border-t border-[#EAEAEA] bg-white px-4 py-3 md:hidden">
+            <form
+              onSubmit={(e) => {
+                handleHeaderSearchSubmit(e);
+                setMobileMenuOpen(false);
+              }}
+              className="mb-3 flex items-center gap-2"
+            >
+              <input
+                value={headerQuery}
+                onChange={(e) => setHeaderQuery(e.target.value)}
+                placeholder="Search items to rent..."
+                aria-label="Mobile Search"
+                className="flex-1 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-2 text-sm text-[#242424]"
+              />
+              <Button type="submit" variant="primary" size="sm">
+                Go
+              </Button>
+            </form>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setTab("DISCOVERY");
+                  setMobileMenuOpen(false);
+                }}
+              >
+                Map & Search
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void handleListYourItem();
+                }}
+              >
+                <PlusIcon size={14} /> List Your Item
+              </Button>
+              {user && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void logout(false);
+                  }}
+                >
+                  Sign Out
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Workspace Secondary Bar when Signed In */}
         {user && (
-          <div className="border-t border-[#EAEAEA] bg-[#FFF9E8]/70">
-            <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6">
+          <div className="border-t border-[#EAEAEA] bg-[#FFF9E8]/75">
+            <div className="no-scrollbar mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6 lg:px-8">
               <button
                 type="button"
                 onClick={() => setTab("HOME")}
@@ -516,7 +616,7 @@ function MarketplaceShell() {
         )}
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
         {tab === "HOME" && (
           <MarketplaceHome
             categories={categories}

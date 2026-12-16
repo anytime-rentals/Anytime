@@ -1,16 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   Alert,
   Badge,
   Button,
   CalendarIcon,
+  CameraIcon,
   Card,
   CardSkeletonGrid,
   CategoryIcon,
   CheckCircleIcon,
   ClockIcon,
+  DataTable,
   EmptyState,
   Input,
   LayoutGridIcon,
@@ -18,7 +26,6 @@ import {
   PlusIcon,
   ProtectedAuthShell,
   RefreshIcon,
-  SearchIcon,
   ShieldCheckIcon,
   StatCard,
   TruckIcon,
@@ -54,18 +61,18 @@ type AdminTab =
   | "OVERVIEW"
   | "RENTALS"
   | "DELIVERY_OPS"
-  | "CATALOG"
   | "CATEGORIES"
+  | "CATALOG"
+  | "DISPUTES_MODERATION"
   | "USERS"
   | "PRICING"
-  | "PLANS"
-  | "DISPUTES_MODERATION";
+  | "PLANS";
 
 export default function AdminWorkspacePage() {
   return (
     <ProtectedAuthShell
       appName="Internal Admin"
-      roleLabel="Admin Only"
+      roleLabel="Admin Console"
       allowedRoles={["ADMIN"]}
       allowRegistration={false}
     >
@@ -94,12 +101,17 @@ function AdminDashboard() {
 
   const [userSearch, setUserSearch] = useState("");
   const [userRoleFilter, setUserRoleFilter] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+
   const [jobSearch, setJobSearch] = useState("");
   const [jobStatusFilter, setJobStatusFilter] = useState("");
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogStatusFilter, setCatalogStatusFilter] = useState("");
   const [rentalSearch, setRentalSearch] = useState("");
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
+  const [auditSearch, setAuditSearch] = useState("");
 
   // Category creation state
   const [catName, setCatName] = useState("");
@@ -128,6 +140,9 @@ function AdminDashboard() {
   const [disputeCategoryFilter, setDisputeCategoryFilter] =
     useState<string>("");
   const [disputeSearch, setDisputeSearch] = useState("");
+  const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(
+    null,
+  );
   const [disputeEvidenceMap, setDisputeEvidenceMap] = useState<
     Record<string, RentalEvidenceCheckpoint[]>
   >({});
@@ -301,6 +316,29 @@ function AdminDashboard() {
     );
   });
 
+  const filteredAudits = auditLogs.filter((log) => {
+    const q = auditSearch.trim().toLowerCase();
+    return (
+      !q ||
+      log.action.toLowerCase().includes(q) ||
+      log.entity_type.toLowerCase().includes(q) ||
+      log.entity_id.toLowerCase().includes(q)
+    );
+  });
+
+  const selectedJob =
+    filteredJobs.find((j) => j.id === selectedJobId) ??
+    filteredJobs[0] ??
+    null;
+  const selectedPartnerUser =
+    filteredUsers.find((u) => u.id === selectedUserId) ??
+    filteredUsers.find((u) => u.roles.includes("DELIVERY_PARTNER")) ??
+    null;
+  const selectedDispute =
+    filteredDisputes.find((d) => d.id === selectedDisputeId) ??
+    filteredDisputes[0] ??
+    null;
+
   async function togglePlanActive(plan: MembershipPlan) {
     setNotice(null);
     setError(null);
@@ -428,7 +466,9 @@ function AdminDashboard() {
     setError(null);
     try {
       await client.updateAdminCategory(cat.id, { is_active: !cat.is_active });
-      setNotice(`Category "${cat.name}" is now ${!cat.is_active ? "Active" : "Disabled"}.`);
+      setNotice(
+        `Category "${cat.name}" is now ${!cat.is_active ? "Active" : "Disabled"}.`,
+      );
       await loadAdminData();
     } catch (err) {
       setError(
@@ -453,62 +493,144 @@ function AdminDashboard() {
     }
   }
 
-  const navItems: Array<{
-    key: AdminTab;
-    label: string;
-    icon: ReactNode;
+  const navGroups: Array<{
+    group: string;
+    items: Array<{
+      key: AdminTab;
+      label: string;
+      count?: number;
+      icon: ReactNode;
+    }>;
   }> = [
-    { key: "OVERVIEW", label: "Overview", icon: <LayoutGridIcon size={15} /> },
     {
-      key: "RENTALS",
-      label: `Rentals (${adminRentals.length})`,
-      icon: <CalendarIcon size={15} />,
+      group: "Operations",
+      items: [
+        { key: "OVERVIEW", label: "Overview", icon: <LayoutGridIcon size={15} /> },
+        {
+          key: "RENTALS",
+          label: "Rentals",
+          count: adminRentals.length,
+          icon: <CalendarIcon size={15} />,
+        },
+        {
+          key: "DELIVERY_OPS",
+          label: "Delivery Pipeline",
+          count: deliveryJobs.length,
+          icon: <TruckIcon size={15} />,
+        },
+      ],
     },
     {
-      key: "DELIVERY_OPS",
-      label: `Delivery (${deliveryJobs.length})`,
-      icon: <TruckIcon size={15} />,
+      group: "Catalog",
+      items: [
+        {
+          key: "CATEGORIES",
+          label: "Categories",
+          count: categories.length,
+          icon: <LayoutGridIcon size={15} />,
+        },
+        {
+          key: "CATALOG",
+          label: "Listing Moderation",
+          count: catalogItems.length,
+          icon: <PackageIcon size={15} />,
+        },
+      ],
     },
     {
-      key: "CATEGORIES",
-      label: `Categories (${categories.length})`,
-      icon: <LayoutGridIcon size={15} />,
+      group: "Trust & Config",
+      items: [
+        {
+          key: "DISPUTES_MODERATION",
+          label: "Disputes & Reviews",
+          count: disputes.length,
+          icon: <ShieldCheckIcon size={15} />,
+        },
+        {
+          key: "USERS",
+          label: "Users & Partners",
+          count: users.length,
+          icon: <UserIcon size={15} />,
+        },
+        {
+          key: "PRICING",
+          label: "Delivery Pricing",
+          count: complaints.length,
+          icon: <TruckIcon size={15} />,
+        },
+        {
+          key: "PLANS",
+          label: "Membership Plans",
+          count: plans.length,
+          icon: <CheckCircleIcon size={15} />,
+        },
+      ],
     },
-    {
-      key: "CATALOG",
-      label: `Moderation (${catalogItems.length})`,
-      icon: <PackageIcon size={15} />,
-    },
-    {
-      key: "DISPUTES_MODERATION",
-      label: `Disputes (${disputes.length})`,
-      icon: <ShieldCheckIcon size={15} />,
-    },
-    {
-      key: "USERS",
-      label: `Users (${users.length})`,
-      icon: <UserIcon size={15} />,
-    },
-    { key: "PRICING", label: "Pricing & Complaints", icon: <TruckIcon size={15} /> },
-    { key: "PLANS", label: "Plans", icon: <CheckCircleIcon size={15} /> },
   ];
 
+  const flatNavItems = navGroups.flatMap((g) => g.items);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      {/* Left SaaS Sidebar Rail (Desktop) + Horizontal Pills (Mobile/Tablet) */}
+      <aside className="lg:sticky lg:top-20 lg:w-60 lg:shrink-0">
         <nav
-          aria-label="Admin Navigation"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"
+          aria-label="Admin Sidebar Navigation"
+          className="hidden space-y-5 rounded-xl border border-[#EAEAEA] bg-white p-3.5 lg:block"
         >
-          {navItems.map((item) => (
+          {navGroups.map((group) => (
+            <div key={group.group} className="space-y-1">
+              <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#737373]">
+                {group.group}
+              </p>
+              {group.items.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setTab(item.key)}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? "bg-[#F5C542] text-[#242424]"
+                        : "text-[#737373] hover:bg-[#FFF9E8] hover:text-[#242424]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    {item.count !== undefined && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                          active
+                            ? "bg-white/80 text-[#242424]"
+                            : "bg-[#FFF9E8] text-[#737373]"
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <nav
+          aria-label="Admin Mobile Navigation"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#EAEAEA] bg-white p-1.5 lg:hidden"
+        >
+          {flatNavItems.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 tab === item.key
-                  ? "bg-[#F5C542] text-[#242424] shadow-xs"
-                  : "text-[#737373] hover:bg-[#FFF9E8] hover:text-[#242424]"
+                  ? "bg-[#F5C542] text-[#242424]"
+                  : "text-[#737373] hover:bg-[#FFF9E8]"
               }`}
             >
               {item.icon}
@@ -516,449 +638,425 @@ function AdminDashboard() {
             </button>
           ))}
         </nav>
+      </aside>
 
-        <Button variant="outline" size="sm" onClick={() => void loadAdminData()}>
-          <RefreshIcon size={14} /> Refresh
-        </Button>
-      </div>
+      {/* Main Operations Workspace */}
+      <div className="min-w-0 flex-1 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEA] bg-white px-5 py-3.5">
+          <div>
+            <h1 className="text-lg font-extrabold tracking-tight text-[#242424]">
+              {flatNavItems.find((i) => i.key === tab)?.label ?? "Admin Overview"}
+            </h1>
+            <p className="text-xs text-[#737373]">
+              Live PostgreSQL operations, catalog moderation, RBAC, and audit
+              controls
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadAdminData()}
+          >
+            <RefreshIcon size={14} /> Refresh Data
+          </Button>
+        </div>
 
-      {notice && <Alert tone="success">{notice}</Alert>}
-      {error && <Alert tone="error">{error}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {error && <Alert tone="error">{error}</Alert>}
 
-      {loading ? (
-        <CardSkeletonGrid
-          count={6}
-          columnsClass="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        />
-      ) : (
-        <>
-          {tab === "OVERVIEW" && overview && (
-            <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <StatCard
-                  label="Total Accounts"
-                  value={overview.total_users}
-                  hint="Unified Owner/Renter + Staff"
-                  tone="primary"
-                  icon={<UserIcon size={18} />}
-                />
-                <StatCard
-                  label="Total Rentals"
-                  value={adminRentals.length}
-                  hint={`${adminRentals.filter((r) => r.status === "ACTIVE").length} currently active`}
-                  tone="primary"
-                  icon={<CalendarIcon size={18} />}
-                />
-                <StatCard
-                  label="Catalog Listings"
-                  value={catalogItems.length}
-                  hint={`${categories.length} main categories`}
-                  tone="success"
-                  icon={<PackageIcon size={18} />}
-                />
-                <StatCard
-                  label="Pending Partners"
-                  value={overview.pending_delivery_partners}
-                  hint="Awaiting KYC / vehicle approval"
-                  tone="accent"
-                  icon={<ClockIcon size={18} />}
-                />
-                <StatCard
-                  label="Open Disputes"
-                  value={
-                    disputes.filter(
-                      (d) =>
-                        d.status === "OPEN" ||
-                        d.status === "UNDER_REVIEW" ||
-                        d.status === "WAITING_FOR_INFORMATION",
-                    ).length
-                  }
-                  hint={`${reviewReports.length} review report(s)`}
-                  tone="danger"
-                  icon={<ShieldCheckIcon size={18} />}
-                />
-              </div>
-
-              {deliveryMetrics && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        {loading ? (
+          <CardSkeletonGrid
+            count={6}
+            columnsClass="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          />
+        ) : (
+          <>
+            {tab === "OVERVIEW" && overview && (
+              <div className="space-y-5">
+                <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
                   <StatCard
-                    label="Approved Partners"
-                    value={deliveryMetrics.approved_partners}
-                    tone="success"
-                  />
-                  <StatCard
-                    label="Delivery Jobs"
-                    value={deliveryMetrics.total_jobs}
+                    label="Total Accounts"
+                    value={overview.total_users}
+                    hint="Unified Owner/Renter + Staff"
                     tone="primary"
+                    icon={<UserIcon size={17} />}
                   />
                   <StatCard
-                    label="Active Transit"
-                    value={deliveryMetrics.active_jobs}
+                    label="Rental Agreements"
+                    value={adminRentals.length}
+                    hint={`${adminRentals.filter((r) => r.status === "ACTIVE").length} currently active`}
+                    tone="primary"
+                    icon={<CalendarIcon size={17} />}
+                  />
+                  <StatCard
+                    label="Catalog Listings"
+                    value={catalogItems.length}
+                    hint={`${categories.length} main categories`}
+                    tone="success"
+                    icon={<PackageIcon size={17} />}
+                  />
+                  <StatCard
+                    label="Pending Partners"
+                    value={overview.pending_delivery_partners}
+                    hint="Awaiting KYC approval"
                     tone="accent"
+                    icon={<ClockIcon size={17} />}
                   />
                   <StatCard
-                    label="Completed Legs"
-                    value={deliveryMetrics.completed_jobs}
-                    tone="success"
-                  />
-                  <StatCard
-                    label="Failed / Complaints"
-                    value={`${deliveryMetrics.failed_jobs} / ${deliveryMetrics.open_complaints}`}
-                    tone="danger"
-                  />
-                  <StatCard
-                    label="Recorded Fees"
-                    value={`₹${(deliveryMetrics.recorded_completed_fees_paise / 100).toFixed(0)}`}
-                    tone="primary"
-                  />
-                </div>
-              )}
-
-              <AdminOverviewCharts
-                users={users}
-                deliveryJobs={deliveryJobs}
-                disputes={disputes}
-                reviews={adminReviews}
-                catalogItems={catalogItems}
-              />
-
-              <Card
-                title="Recent Admin Audit Trail"
-                subtitle="Latest moderation, category, partner approval, and pricing mutations"
-              >
-                {auditLogs.length === 0 ? (
-                  <EmptyState
-                    icon={<ClockIcon size={20} />}
-                    title="No Admin Audit Logs Yet"
-                    description="Administrative approvals, category edits, and moderation actions appear here."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
-                          <th className="py-2 pr-4">Action</th>
-                          <th className="py-2 pr-4">Entity</th>
-                          <th className="py-2 pr-4">Reference ID</th>
-                          <th className="py-2 text-right">Timestamp</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EAEAEA]">
-                        {auditLogs.slice(0, 12).map((log) => (
-                          <tr key={log.id} className="hover:bg-[#FFF9E8]">
-                            <td className="py-2.5 pr-4 font-semibold text-[#242424]">
-                              {log.action}
-                            </td>
-                            <td className="py-2.5 pr-4">
-                              <Badge tone="neutral">{log.entity_type}</Badge>
-                            </td>
-                            <td className="py-2.5 pr-4 font-mono text-[11px] text-[#737373]">
-                              {log.entity_id}
-                            </td>
-                            <td className="py-2.5 text-right text-[#737373]">
-                              {new Date(log.created_at).toLocaleString()}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Card>
-            </div>
-          )}
-
-          {tab === "RENTALS" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
-                <div className="relative min-w-[220px] flex-1">
-                  <SearchIcon
-                    size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-                  />
-                  <input
-                    value={rentalSearch}
-                    onChange={(e) => setRentalSearch(e.target.value)}
-                    placeholder="Search Rental ID, item title, owner, or renter..."
-                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
-                  />
-                </div>
-                <select
-                  value={rentalStatusFilter}
-                  onChange={(e) => setRentalStatusFilter(e.target.value)}
-                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
-                >
-                  <option value="">All Rental Statuses</option>
-                  <option value="CONFIRMED">CONFIRMED</option>
-                  <option value="PICKUP_PENDING">PICKUP_PENDING</option>
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="RETURN_PENDING">RETURN_PENDING</option>
-                  <option value="RETURNED">RETURNED</option>
-                  <option value="COMPLETED">COMPLETED</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                </select>
-              </div>
-
-              <Card
-                title="Platform Rental Monitoring"
-                subtitle="Read-only monitoring across all confirmed, active, returned, and cancelled rental agreements"
-              >
-                {filteredRentals.length === 0 ? (
-                  <EmptyState
-                    icon={<CalendarIcon size={22} />}
-                    title="No Matching Rentals"
-                    description="Adjust status filters or wait for participants to confirm agreements."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
-                          <th className="py-2.5 pr-4">Rental ID</th>
-                          <th className="py-2.5 pr-4">Item</th>
-                          <th className="py-2.5 pr-4">Owner ↔ Renter</th>
-                          <th className="py-2.5 pr-4">Fulfillment</th>
-                          <th className="py-2.5 pr-4">Agreed Total</th>
-                          <th className="py-2.5">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EAEAEA]">
-                        {filteredRentals.map((r) => (
-                          <tr key={r.id} className="hover:bg-[#FFF9E8]">
-                            <td className="py-3 pr-4 font-mono font-bold text-[#242424]">
-                              {r.rental_code}
-                            </td>
-                            <td className="py-3 pr-4 font-semibold text-[#242424]">
-                              {r.item_title_snapshot}
-                            </td>
-                            <td className="py-3 pr-4 text-[#737373]">
-                              {r.owner_name} → {r.renter_name}
-                            </td>
-                            <td className="py-3 pr-4">
-                              <Badge tone="neutral">
-                                {r.pickup_mode} / {r.return_mode}
-                              </Badge>
-                            </td>
-                            <td className="py-3 pr-4 font-bold text-[#242424]">
-                              ₹{(r.agreed_total_rental_paise / 100).toFixed(0)}
-                            </td>
-                            <td className="py-3">
-                              <Badge
-                                tone={
-                                  r.status === "ACTIVE" ||
-                                  r.status === "RETURNED" ||
-                                  r.status === "COMPLETED"
-                                    ? "success"
-                                    : r.status === "CANCELLED"
-                                      ? "neutral"
-                                      : "accent"
-                                }
-                              >
-                                {r.status}
-                              </Badge>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Card>
-            </div>
-          )}
-
-          {tab === "CATEGORIES" && (
-            <div className="space-y-6">
-              <Card
-                title="Create Category or Subcategory"
-                subtitle="Categories created here immediately populate homepage tiles, owner wizards, and renter filters"
-              >
-                <form
-                  onSubmit={handleCreateCategory}
-                  className="grid gap-3 md:grid-cols-3"
-                >
-                  <Input
-                    label="Category Name"
-                    value={catName}
-                    onChange={(e) => setCatName(e.target.value)}
-                    placeholder="e.g. Cinema Cameras"
-                    required
-                  />
-                  <Input
-                    label="Slug (Optional)"
-                    value={catSlug}
-                    onChange={(e) => setCatSlug(e.target.value)}
-                    placeholder="cinema-cameras"
-                  />
-                  <div className="space-y-1.5">
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
-                      Parent Category
-                    </label>
-                    <select
-                      value={catParentId}
-                      onChange={(e) => setCatParentId(e.target.value)}
-                      className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
-                    >
-                      <option value="">Top-Level Main Category</option>
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          Subcategory under {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <Input
-                    label="Icon Key"
-                    value={catIconName}
-                    onChange={(e) => setCatIconName(e.target.value)}
-                    placeholder="camera, gamepad, mic, wrench..."
-                  />
-                  <Input
-                    label="Image URL (Optional)"
-                    value={catImageUrl}
-                    onChange={(e) => setCatImageUrl(e.target.value)}
-                    placeholder="/images/categories/cameras-drones.jpg"
-                  />
-                  <Input
-                    label="Description"
-                    value={catDescription}
-                    onChange={(e) => setCatDescription(e.target.value)}
-                    placeholder="Short marketplace subtitle"
-                  />
-                  <div className="md:col-span-3">
-                    <Button type="submit" variant="primary">
-                      <PlusIcon size={15} /> Create Category
-                    </Button>
-                  </div>
-                </form>
-              </Card>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                {categories.map((cat) => (
-                  <Card
-                    key={cat.id}
-                    title={cat.name}
-                    subtitle={`Slug: ${cat.slug} • Attributes: ${cat.attribute_schema.length} • Items: ${cat.item_count}`}
-                    headerExtra={
-                      <div className="flex items-center gap-2">
-                        <Badge tone={cat.is_active ? "success" : "neutral"}>
-                          {cat.is_active ? "ACTIVE" : "DISABLED"}
-                        </Badge>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleToggleCategory(cat)}
-                        >
-                          {cat.is_active ? "Disable" : "Enable"}
-                        </Button>
-                      </div>
+                    label="Open Disputes"
+                    value={
+                      disputes.filter(
+                        (d) =>
+                          d.status === "OPEN" ||
+                          d.status === "UNDER_REVIEW" ||
+                          d.status === "WAITING_FOR_INFORMATION",
+                      ).length
                     }
-                  >
-                    <div className="flex items-center gap-2 text-xs text-[#737373]">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF1BD] text-[#242424]">
-                        <CategoryIcon name={cat.icon_name} size={15} />
-                      </span>
-                      <span>{cat.description ?? "No description"}</span>
-                    </div>
-                    {cat.subcategories.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EAEAEA] pt-3">
-                        {cat.subcategories.map((sub) => (
-                          <Badge key={sub.id} tone="neutral">
-                            {sub.name}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </Card>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {tab === "DELIVERY_OPS" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
-                <div className="relative min-w-[220px] flex-1">
-                  <SearchIcon
-                    size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-                  />
-                  <input
-                    value={jobSearch}
-                    onChange={(e) => setJobSearch(e.target.value)}
-                    placeholder="Search Job Code, Rental ID, or City..."
-                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
+                    hint={`${reviewReports.length} flagged review(s)`}
+                    tone="danger"
+                    icon={<ShieldCheckIcon size={17} />}
                   />
                 </div>
-                <select
-                  value={jobStatusFilter}
-                  onChange={(e) => setJobStatusFilter(e.target.value)}
-                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
-                >
-                  <option value="">All Job Statuses</option>
-                  <option value="PENDING_ASSIGNMENT">PENDING_ASSIGNMENT</option>
-                  <option value="OFFERED">OFFERED</option>
-                  <option value="ACCEPTED">ACCEPTED</option>
-                  <option value="PARTNER_TO_PICKUP">PARTNER_TO_PICKUP</option>
-                  <option value="ITEM_COLLECTED">ITEM_COLLECTED</option>
-                  <option value="IN_TRANSIT">IN_TRANSIT</option>
-                  <option value="DELIVERED">DELIVERED</option>
-                  <option value="RETURNED_TO_ORIGIN">RETURNED_TO_ORIGIN</option>
-                  <option value="FAILED">FAILED</option>
-                </select>
-              </div>
 
-              {filteredJobs.length === 0 ? (
-                <EmptyState
-                  icon={<TruckIcon size={22} />}
-                  title="No Matching Delivery Jobs"
-                  description="Adjust filters or wait for rentals to choose optional DELIVERY pickup or return legs."
+                {deliveryMetrics && (
+                  <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                    <StatCard
+                      label="Approved Partners"
+                      value={deliveryMetrics.approved_partners}
+                      tone="success"
+                    />
+                    <StatCard
+                      label="Delivery Jobs"
+                      value={deliveryMetrics.total_jobs}
+                      tone="primary"
+                    />
+                    <StatCard
+                      label="Active Transit"
+                      value={deliveryMetrics.active_jobs}
+                      tone="accent"
+                    />
+                    <StatCard
+                      label="Completed Legs"
+                      value={deliveryMetrics.completed_jobs}
+                      tone="success"
+                    />
+                    <StatCard
+                      label="Failed / Complaints"
+                      value={`${deliveryMetrics.failed_jobs} / ${deliveryMetrics.open_complaints}`}
+                      tone="danger"
+                    />
+                    <StatCard
+                      label="Recorded Fees"
+                      value={`₹${(deliveryMetrics.recorded_completed_fees_paise / 100).toFixed(0)}`}
+                      tone="primary"
+                    />
+                  </div>
+                )}
+
+                <AdminOverviewCharts
+                  users={users}
+                  deliveryJobs={deliveryJobs}
+                  disputes={disputes}
+                  reviews={adminReviews}
+                  catalogItems={catalogItems}
                 />
-              ) : (
-                filteredJobs.map((job) => (
-                  <Card
-                    key={job.id}
-                    title={`${job.job_code} • ${job.leg_type} (${job.rental_code})`}
-                    subtitle={`${job.city} • Delivery Fee: ₹${(
-                      job.delivery_fee_paise / 100
-                    ).toFixed(0)}`}
-                    headerExtra={
-                      <div className="flex flex-wrap items-center gap-2">
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#737373]">
+                    Recent Admin Audit Trail
+                  </p>
+                  <DataTable
+                    rows={filteredAudits}
+                    getRowKey={(l) => l.id}
+                    searchValue={auditSearch}
+                    onSearchChange={setAuditSearch}
+                    searchPlaceholder="Filter audit actions or entity IDs..."
+                    pageSize={8}
+                    emptyTitle="No Admin Audit Logs Yet"
+                    emptyDescription="Partner approvals, category edits, and moderation actions appear here."
+                    columns={[
+                      {
+                        key: "action",
+                        header: "Action",
+                        sortValue: (l) => l.action,
+                        render: (l) => (
+                          <span className="font-semibold text-[#242424]">
+                            {l.action}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "entity_type",
+                        header: "Entity",
+                        sortValue: (l) => l.entity_type,
+                        render: (l) => (
+                          <Badge tone="neutral">{l.entity_type}</Badge>
+                        ),
+                      },
+                      {
+                        key: "entity_id",
+                        header: "Reference ID",
+                        render: (l) => (
+                          <span className="font-mono text-[11px] text-[#737373]">
+                            {l.entity_id}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "created_at",
+                        header: "Timestamp",
+                        align: "right",
+                        sortValue: (l) => l.created_at,
+                        render: (l) => (
+                          <span className="text-[#737373]">
+                            {new Date(l.created_at).toLocaleString()}
+                          </span>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+
+            {tab === "RENTALS" && (
+              <DataTable
+                rows={filteredRentals}
+                getRowKey={(r) => r.id}
+                searchValue={rentalSearch}
+                onSearchChange={setRentalSearch}
+                searchPlaceholder="Search Rental ID, item title, owner, or renter..."
+                emptyTitle="No Matching Rentals"
+                emptyDescription="Adjust status filters or wait for participants to confirm agreements."
+                filterSlot={
+                  <select
+                    aria-label="Filter rental status"
+                    value={rentalStatusFilter}
+                    onChange={(e) => setRentalStatusFilter(e.target.value)}
+                    className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#242424]"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="CONFIRMED">CONFIRMED</option>
+                    <option value="PICKUP_PENDING">PICKUP_PENDING</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="RETURN_PENDING">RETURN_PENDING</option>
+                    <option value="RETURNED">RETURNED</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                  </select>
+                }
+                columns={[
+                  {
+                    key: "rental_code",
+                    header: "Rental ID",
+                    sortValue: (r) => r.rental_code,
+                    render: (r) => (
+                      <span className="font-mono font-bold text-[#242424]">
+                        {r.rental_code}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "item",
+                    header: "Item Snapshot",
+                    sortValue: (r) => r.item_title_snapshot,
+                    render: (r) => (
+                      <span className="font-semibold text-[#242424]">
+                        {r.item_title_snapshot}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "parties",
+                    header: "Owner ↔ Renter",
+                    render: (r) => (
+                      <span className="text-[#737373]">
+                        {r.owner_name} → {r.renter_name}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "modes",
+                    header: "Fulfillment",
+                    render: (r) => (
+                      <Badge tone="neutral">
+                        {r.pickup_mode} / {r.return_mode}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "total",
+                    header: "Agreed Total",
+                    align: "right",
+                    sortValue: (r) => r.agreed_total_rental_paise,
+                    render: (r) => (
+                      <span className="font-bold text-[#242424]">
+                        ₹{(r.agreed_total_rental_paise / 100).toFixed(0)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Status",
+                    sortValue: (r) => r.status,
+                    render: (r) => (
+                      <Badge
+                        tone={
+                          r.status === "ACTIVE" ||
+                          r.status === "RETURNED" ||
+                          r.status === "COMPLETED"
+                            ? "success"
+                            : r.status === "CANCELLED"
+                              ? "neutral"
+                              : "accent"
+                        }
+                      >
+                        {r.status}
+                      </Badge>
+                    ),
+                  },
+                ]}
+              />
+            )}
+
+            {tab === "DELIVERY_OPS" && (
+              <div className="space-y-5">
+                <DataTable
+                  rows={filteredJobs}
+                  getRowKey={(j) => j.id}
+                  searchValue={jobSearch}
+                  onSearchChange={setJobSearch}
+                  searchPlaceholder="Search Job Code, Rental ID, or City..."
+                  emptyTitle="No Matching Delivery Jobs"
+                  emptyDescription="Adjust filters or wait for rentals to choose optional DELIVERY legs."
+                  filterSlot={
+                    <select
+                      aria-label="Filter delivery job status"
+                      value={jobStatusFilter}
+                      onChange={(e) => setJobStatusFilter(e.target.value)}
+                      className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#242424]"
+                    >
+                      <option value="">All Statuses</option>
+                      <option value="PENDING_ASSIGNMENT">
+                        PENDING_ASSIGNMENT
+                      </option>
+                      <option value="OFFERED">OFFERED</option>
+                      <option value="ACCEPTED">ACCEPTED</option>
+                      <option value="PARTNER_TO_PICKUP">
+                        PARTNER_TO_PICKUP
+                      </option>
+                      <option value="ITEM_COLLECTED">ITEM_COLLECTED</option>
+                      <option value="IN_TRANSIT">IN_TRANSIT</option>
+                      <option value="DELIVERED">DELIVERED</option>
+                      <option value="RETURNED_TO_ORIGIN">
+                        RETURNED_TO_ORIGIN
+                      </option>
+                      <option value="FAILED">FAILED</option>
+                    </select>
+                  }
+                  columns={[
+                    {
+                      key: "job_code",
+                      header: "Job / Leg",
+                      sortValue: (j) => j.job_code,
+                      render: (j) => (
+                        <div>
+                          <span className="font-mono font-bold text-[#242424]">
+                            {j.job_code}
+                          </span>
+                          <p className="text-[11px] text-[#737373]">
+                            {j.leg_type} • {j.rental_code}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "area",
+                      header: "City & Partner",
+                      render: (j) => (
+                        <div>
+                          <span className="font-medium text-[#242424]">
+                            {j.city}
+                          </span>
+                          <p className="text-[11px] text-[#737373]">
+                            {j.assigned_partner?.display_name ?? "Unassigned"}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "fee",
+                      header: "Fee",
+                      align: "right",
+                      sortValue: (j) => j.delivery_fee_paise,
+                      render: (j) => (
+                        <span className="font-bold text-[#242424]">
+                          ₹{(j.delivery_fee_paise / 100).toFixed(0)}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      sortValue: (j) => j.status,
+                      render: (j) => (
                         <Badge
                           tone={
-                            job.status === "DELIVERED" ||
-                            job.status === "RETURNED_TO_ORIGIN"
+                            j.status === "DELIVERED" ||
+                            j.status === "RETURNED_TO_ORIGIN"
                               ? "success"
-                              : job.status === "FAILED"
+                              : j.status === "FAILED"
                                 ? "danger"
                                 : "accent"
                           }
                         >
-                          {job.status}
+                          {j.status}
                         </Badge>
-                        {job.assigned_partner && (
-                          <Badge tone="primary">
-                            Partner: {job.assigned_partner.display_name}
-                          </Badge>
-                        )}
-                      </div>
+                      ),
+                    },
+                    {
+                      key: "actions",
+                      header: "Inspect",
+                      align: "right",
+                      render: (j) => (
+                        <Button
+                          size="sm"
+                          variant={
+                            selectedJob?.id === j.id ? "primary" : "outline"
+                          }
+                          onClick={() => setSelectedJobId(j.id)}
+                        >
+                          Manage
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+
+                {selectedJob && (
+                  <Card
+                    title={`Job Inspector: ${selectedJob.job_code} (${selectedJob.leg_type})`}
+                    subtitle={`Rental ${selectedJob.rental_code} • ${selectedJob.city}`}
+                    headerExtra={
+                      <Badge tone="accent">{selectedJob.status}</Badge>
                     }
                   >
                     <p className="text-xs text-[#242424]">
-                      <strong>Route:</strong> {job.origin_address} →{" "}
-                      {job.destination_address}
+                      <strong>Route:</strong> {selectedJob.origin_address} →{" "}
+                      {selectedJob.destination_address}
                     </p>
-                    <div className="mt-3">
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() =>
                           void client
-                            .getJobHandovers(job.id)
+                            .getJobHandovers(selectedJob.id)
                             .then((res) =>
                               setJobHandovers((prev) => ({
                                 ...prev,
-                                [job.id]: res,
+                                [selectedJob.id]: res,
                               })),
                             )
                             .catch((e) =>
@@ -972,924 +1070,1212 @@ function AdminDashboard() {
                       >
                         Inspect Handover Audit
                       </Button>
-                      {(jobHandovers[job.id] ?? []).length > 0 && (
-                        <div className="mt-2 space-y-1.5 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
-                          {jobHandovers[job.id].map((h) => (
-                            <div
-                              key={h.id}
-                              className="flex flex-wrap items-center justify-between gap-2"
+
+                      {(selectedJob.status === "PENDING_ASSIGNMENT" ||
+                        selectedJob.status === "OFFERED" ||
+                        selectedJob.status === "FAILED") && (
+                        <>
+                          <select
+                            value={
+                              assignPartnerIds[selectedJob.id] ??
+                              approvedPartners[0]?.id ??
+                              ""
+                            }
+                            onChange={(e) =>
+                              setAssignPartnerIds((prev) => ({
+                                ...prev,
+                                [selectedJob.id]: e.target.value,
+                              }))
+                            }
+                            className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#242424]"
+                          >
+                            <option value="">Select approved partner</option>
+                            {approvedPartners.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.full_name} (
+                                {p.delivery_partner_profile?.service_area})
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleAssignJob(selectedJob.id)}
+                          >
+                            Offer / Assign
+                          </Button>
+                          {(selectedJob.status === "OFFERED" ||
+                            selectedJob.status === "FAILED") && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void handleReleaseJob(selectedJob.id)
+                              }
                             >
-                              <span className="font-semibold text-[#242424]">
-                                {h.handover_type}
-                              </span>
-                              <span>
-                                {h.status} • Attempts {h.attempt_count}/
-                                {h.max_attempts}
-                                {h.verified_at
-                                  ? ` • Verified ${new Date(
-                                      h.verified_at,
-                                    ).toLocaleString()}`
-                                  : ""}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                              Reset to Pool
+                            </Button>
+                          )}
+                        </>
                       )}
                     </div>
-                    {(job.status === "PENDING_ASSIGNMENT" ||
-                      job.status === "OFFERED" ||
-                      job.status === "FAILED") && (
-                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#EAEAEA] pt-3">
-                        <select
-                          value={
-                            assignPartnerIds[job.id] ??
-                            approvedPartners[0]?.id ??
-                            ""
-                          }
-                          onChange={(e) =>
-                            setAssignPartnerIds((prev) => ({
-                              ...prev,
-                              [job.id]: e.target.value,
-                            }))
-                          }
-                          className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
-                        >
-                          <option value="">Select approved partner</option>
-                          {approvedPartners.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.full_name} (
-                              {p.delivery_partner_profile?.service_area})
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => void handleAssignJob(job.id)}
-                        >
-                          Offer / Assign
-                        </Button>
-                        {(job.status === "OFFERED" ||
-                          job.status === "FAILED") && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleReleaseJob(job.id)}
+
+                    {(jobHandovers[selectedJob.id] ?? []).length > 0 && (
+                      <div className="mt-3 space-y-1.5 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
+                        {jobHandovers[selectedJob.id].map((h) => (
+                          <div
+                            key={h.id}
+                            className="flex flex-wrap items-center justify-between gap-2"
                           >
-                            Reset to Pool
-                          </Button>
-                        )}
+                            <span className="font-semibold text-[#242424]">
+                              {h.handover_type}
+                            </span>
+                            <span>
+                              {h.status} • Attempts {h.attempt_count}/
+                              {h.max_attempts}
+                              {h.verified_at
+                                ? ` • Verified ${new Date(
+                                    h.verified_at,
+                                  ).toLocaleString()}`
+                                : ""}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </Card>
-                ))
-              )}
-            </div>
-          )}
-
-          {tab === "CATALOG" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
-                <div className="relative min-w-[240px] flex-1">
-                  <SearchIcon
-                    size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-                  />
-                  <input
-                    value={catalogSearch}
-                    onChange={(e) => setCatalogSearch(e.target.value)}
-                    placeholder="Filter listings by title, category, city, or owner..."
-                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
-                  />
-                </div>
-                <select
-                  value={catalogStatusFilter}
-                  onChange={(e) => setCatalogStatusFilter(e.target.value)}
-                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="ACTIVE">Active Only</option>
-                  <option value="PAUSED">Paused Only</option>
-                </select>
-              </div>
-
-              <Card
-                title="Listing Moderation Queue"
-                subtitle="Inspect owner listings across the marketplace and pause or restore violating listings"
-              >
-                {filteredCatalog.length === 0 ? (
-                  <EmptyState
-                    icon={<PackageIcon size={22} />}
-                    title="No Listings Match Filter"
-                    description="Adjust search terms or publish listings from an Owner account."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wide text-[#737373]">
-                          <th className="py-2.5 pr-4">Listing</th>
-                          <th className="py-2.5 pr-4">Category</th>
-                          <th className="py-2.5 pr-4">Owner</th>
-                          <th className="py-2.5 pr-4">Area</th>
-                          <th className="py-2.5 pr-4">Rate / Deposit</th>
-                          <th className="py-2.5 pr-4">Status</th>
-                          <th className="py-2.5 text-right">Moderation</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EAEAEA]">
-                        {filteredCatalog.map((item) => (
-                          <tr key={item.id} className="hover:bg-[#FFF9E8]">
-                            <td className="py-3 pr-4 font-bold text-[#242424]">
-                              {item.title}
-                            </td>
-                            <td className="py-3 pr-4">
-                              <Badge tone="neutral">
-                                {item.category}
-                                {item.subcategory_name
-                                  ? ` • ${item.subcategory_name}`
-                                  : ""}
-                              </Badge>
-                            </td>
-                            <td className="py-3 pr-4 text-[#242424]">
-                              {item.owner.full_name}
-                            </td>
-                            <td className="py-3 pr-4 text-[#737373]">
-                              {item.neighborhood
-                                ? `${item.neighborhood}, ${item.city}`
-                                : item.city}
-                            </td>
-                            <td className="py-3 pr-4 font-semibold text-[#242424]">
-                              ₹{(item.daily_rate_paise / 100).toFixed(0)}/d • ₹
-                              {(item.security_deposit_paise / 100).toFixed(0)}
-                            </td>
-                            <td className="py-3 pr-4">
-                              <Badge
-                                tone={item.is_active ? "success" : "danger"}
-                              >
-                                {item.is_active ? "ACTIVE" : "PAUSED"}
-                              </Badge>
-                            </td>
-                            <td className="py-3 text-right">
-                              <Button
-                                size="sm"
-                                variant={item.is_active ? "outline" : "primary"}
-                                onClick={() => void handleModerateListing(item)}
-                              >
-                                {item.is_active ? "Pause Listing" : "Restore"}
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
                 )}
-              </Card>
-            </div>
-          )}
+              </div>
+            )}
 
-          {tab === "PRICING" && (
-            <div className="space-y-6">
-              <div className="grid gap-4 md:grid-cols-2">
-                {pricingRules.map((rule) => (
+            {tab === "CATEGORIES" && (
+              <div className="space-y-5">
+                <Card
+                  title="Create Category or Subcategory"
+                  subtitle="Categories created here immediately populate homepage tiles, owner wizards, and renter filters"
+                >
+                  <form
+                    onSubmit={handleCreateCategory}
+                    className="grid gap-3 md:grid-cols-3"
+                  >
+                    <Input
+                      label="Category Name"
+                      value={catName}
+                      onChange={(e) => setCatName(e.target.value)}
+                      placeholder="e.g. Cinema Cameras"
+                      required
+                    />
+                    <Input
+                      label="Slug (Optional)"
+                      value={catSlug}
+                      onChange={(e) => setCatSlug(e.target.value)}
+                      placeholder="cinema-cameras"
+                    />
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                        Parent Category
+                      </label>
+                      <select
+                        value={catParentId}
+                        onChange={(e) => setCatParentId(e.target.value)}
+                        className="w-full rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+                      >
+                        <option value="">Top-Level Main Category</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            Subcategory under {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <Input
+                      label="Icon Key"
+                      value={catIconName}
+                      onChange={(e) => setCatIconName(e.target.value)}
+                      placeholder="camera, gamepad, mic, wrench..."
+                    />
+                    <Input
+                      label="Image URL (Optional)"
+                      value={catImageUrl}
+                      onChange={(e) => setCatImageUrl(e.target.value)}
+                      placeholder="/images/categories/cameras-drones.jpg"
+                    />
+                    <Input
+                      label="Description"
+                      value={catDescription}
+                      onChange={(e) => setCatDescription(e.target.value)}
+                      placeholder="Short marketplace subtitle"
+                    />
+                    <div className="md:col-span-3">
+                      <Button type="submit" variant="primary">
+                        <PlusIcon size={15} /> Create Category
+                      </Button>
+                    </div>
+                  </form>
+                </Card>
+
+                <DataTable
+                  rows={categories}
+                  getRowKey={(c) => c.id}
+                  pageSize={12}
+                  emptyTitle="No Categories Found"
+                  emptyDescription="Create a top-level marketplace category above."
+                  columns={[
+                    {
+                      key: "name",
+                      header: "Category",
+                      sortValue: (c) => c.name,
+                      render: (c) => (
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FFF1BD] text-[#242424]">
+                            <CategoryIcon name={c.icon_name} size={14} />
+                          </span>
+                          <div>
+                            <p className="font-bold text-[#242424]">{c.name}</p>
+                            <p className="font-mono text-[11px] text-[#737373]">
+                              {c.slug}
+                            </p>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "subcategories",
+                      header: "Subcategories",
+                      render: (c) => (
+                        <div className="flex flex-wrap gap-1">
+                          {c.subcategories.slice(0, 4).map((sub) => (
+                            <Badge key={sub.id} tone="neutral">
+                              {sub.name}
+                            </Badge>
+                          ))}
+                          {c.subcategories.length > 4 && (
+                            <span className="text-[11px] text-[#737373]">
+                              +{c.subcategories.length - 4} more
+                            </span>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "items",
+                      header: "Items",
+                      align: "right",
+                      sortValue: (c) => c.item_count,
+                      render: (c) => (
+                        <span className="font-bold">{c.item_count}</span>
+                      ),
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      sortValue: (c) => (c.is_active ? "ACTIVE" : "DISABLED"),
+                      render: (c) => (
+                        <Badge tone={c.is_active ? "success" : "neutral"}>
+                          {c.is_active ? "ACTIVE" : "DISABLED"}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      key: "action",
+                      header: "Action",
+                      align: "right",
+                      render: (c) => (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleToggleCategory(c)}
+                        >
+                          {c.is_active ? "Disable" : "Enable"}
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            )}
+
+            {tab === "CATALOG" && (
+              <DataTable
+                rows={filteredCatalog}
+                getRowKey={(it) => it.id}
+                searchValue={catalogSearch}
+                onSearchChange={setCatalogSearch}
+                searchPlaceholder="Filter listings by title, category, city, or owner..."
+                emptyTitle="No Listings Match Filter"
+                emptyDescription="Adjust search terms or publish listings from an Owner account."
+                filterSlot={
+                  <select
+                    aria-label="Filter catalog status"
+                    value={catalogStatusFilter}
+                    onChange={(e) => setCatalogStatusFilter(e.target.value)}
+                    className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#242424]"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="ACTIVE">Active Only</option>
+                    <option value="PAUSED">Paused Only</option>
+                  </select>
+                }
+                columns={[
+                  {
+                    key: "title",
+                    header: "Listing",
+                    sortValue: (it) => it.title,
+                    render: (it) => {
+                      const img = it.media.find((m) => m.media_type === "IMAGE");
+                      return (
+                        <div className="flex items-center gap-3">
+                          <div className="h-10 w-12 shrink-0 overflow-hidden rounded-lg bg-[#FFF9E8]">
+                            {img ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={client.resolveMediaUrl(img.media_url)}
+                                alt={it.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-[#737373]">
+                                <CameraIcon size={14} />
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-bold text-[#242424]">
+                              {it.title}
+                            </p>
+                            <p className="text-[11px] text-[#737373]">
+                              {it.neighborhood
+                                ? `${it.neighborhood}, ${it.city}`
+                                : it.city}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    },
+                  },
+                  {
+                    key: "category",
+                    header: "Category",
+                    sortValue: (it) => it.category,
+                    render: (it) => (
+                      <Badge tone="neutral">
+                        {it.category}
+                        {it.subcategory_name ? ` • ${it.subcategory_name}` : ""}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "owner",
+                    header: "Owner",
+                    sortValue: (it) => it.owner.full_name,
+                    render: (it) => (
+                      <span className="text-[#242424]">
+                        {it.owner.full_name}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "rate",
+                    header: "Daily / Deposit",
+                    align: "right",
+                    sortValue: (it) => it.daily_rate_paise,
+                    render: (it) => (
+                      <span className="font-semibold">
+                        ₹{(it.daily_rate_paise / 100).toFixed(0)} / ₹
+                        {(it.security_deposit_paise / 100).toFixed(0)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Status",
+                    sortValue: (it) => (it.is_active ? "ACTIVE" : "PAUSED"),
+                    render: (it) => (
+                      <Badge tone={it.is_active ? "success" : "danger"}>
+                        {it.is_active ? "ACTIVE" : "PAUSED"}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "moderation",
+                    header: "Action",
+                    align: "right",
+                    render: (it) => (
+                      <Button
+                        size="sm"
+                        variant={it.is_active ? "outline" : "primary"}
+                        onClick={() => void handleModerateListing(it)}
+                      >
+                        {it.is_active ? "Pause" : "Restore"}
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+            )}
+
+            {tab === "PRICING" && (
+              <div className="space-y-5">
+                <div className="grid gap-4 md:grid-cols-2">
+                  {pricingRules.map((rule) => (
+                    <Card
+                      key={rule.id}
+                      title={`${rule.name} (${rule.code})`}
+                      subtitle={`Mode: ${rule.pricing_mode} • City: ${
+                        rule.city ?? "Global Default"
+                      }`}
+                      headerExtra={
+                        <Badge tone={rule.is_active ? "success" : "neutral"}>
+                          {rule.is_active ? "ACTIVE" : "INACTIVE"}
+                        </Badge>
+                      }
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          label="Base Leg Fee (₹)"
+                          type="number"
+                          min="0"
+                          value={pickupFeeInputs[rule.id] ?? "0"}
+                          onChange={(e) =>
+                            setPickupFeeInputs((prev) => ({
+                              ...prev,
+                              [rule.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <Input
+                          label="Per-km Rate (₹)"
+                          type="number"
+                          min="0"
+                          value={perKmInputs[rule.id] ?? "0"}
+                          onChange={(e) =>
+                            setPerKmInputs((prev) => ({
+                              ...prev,
+                              [rule.id]: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="mt-4 flex justify-end">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => void handleSavePricing(rule)}
+                        >
+                          Save Pricing Rule
+                        </Button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                <Card title="Delivery Complaints">
+                  {complaints.length === 0 ? (
+                    <EmptyState
+                      icon={<CheckCircleIcon size={20} />}
+                      title="No Delivery Complaints"
+                      description="No transport complaints have been submitted on delivery legs."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {complaints.map((c) => (
+                        <div
+                          key={c.id}
+                          className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-sm"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#242424]">
+                              {c.reason_code}
+                            </span>
+                            <Badge tone="accent">{c.status}</Badge>
+                          </div>
+                          <p className="mt-1 text-[#242424]">{c.description}</p>
+                          {c.status !== "RESOLVED" &&
+                            c.status !== "DISMISSED" && (
+                              <div className="mt-3 flex gap-2">
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  onClick={() =>
+                                    void client
+                                      .updateAdminDeliveryComplaint(
+                                        c.id,
+                                        "RESOLVED",
+                                        "Reviewed and resolved by Admin",
+                                      )
+                                      .then(() => loadAdminData())
+                                  }
+                                >
+                                  Mark Resolved
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    void client
+                                      .updateAdminDeliveryComplaint(
+                                        c.id,
+                                        "DISMISSED",
+                                        "Dismissed after review",
+                                      )
+                                      .then(() => loadAdminData())
+                                  }
+                                >
+                                  Dismiss
+                                </Button>
+                              </div>
+                            )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
+            )}
+
+            {tab === "PLANS" && (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {plans.map((plan) => (
                   <Card
-                    key={rule.id}
-                    title={`${rule.name} (${rule.code})`}
-                    subtitle={`Mode: ${rule.pricing_mode} • City: ${
-                      rule.city ?? "Global Default"
-                    }`}
+                    key={plan.id}
+                    title={`${plan.name} (${plan.code})`}
+                    subtitle={`${plan.role_scope} • ${plan.tier}`}
                     headerExtra={
-                      <Badge tone={rule.is_active ? "success" : "neutral"}>
-                        {rule.is_active ? "ACTIVE" : "INACTIVE"}
+                      <Badge tone={plan.is_active ? "success" : "neutral"}>
+                        {plan.is_active ? "ACTIVE" : "INACTIVE"}
                       </Badge>
                     }
                   >
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Input
-                        label="Base Leg Fee (₹)"
-                        type="number"
-                        min="0"
-                        value={pickupFeeInputs[rule.id] ?? "0"}
-                        onChange={(e) =>
-                          setPickupFeeInputs((prev) => ({
-                            ...prev,
-                            [rule.id]: e.target.value,
-                          }))
-                        }
-                      />
-                      <Input
-                        label="Per-km Rate (₹)"
-                        type="number"
-                        min="0"
-                        value={perKmInputs[rule.id] ?? "0"}
-                        onChange={(e) =>
-                          setPerKmInputs((prev) => ({
-                            ...prev,
-                            [rule.id]: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
+                    <p className="text-2xl font-extrabold text-[#242424] tabular-nums">
+                      ₹{(plan.monthly_price_paise / 100).toFixed(0)}
+                      <span className="text-xs font-normal text-[#737373]">
+                        {" "}
+                        / {plan.billing_interval_days}d
+                      </span>
+                    </p>
+                    <p className="mt-2 text-xs text-[#737373]">
+                      {plan.description}
+                    </p>
                     <div className="mt-4 flex justify-end">
                       <Button
-                        variant="primary"
+                        variant="outline"
                         size="sm"
-                        onClick={() => void handleSavePricing(rule)}
+                        onClick={() => void togglePlanActive(plan)}
                       >
-                        Save Pricing Rule
+                        {plan.is_active ? "Disable Plan" : "Enable Plan"}
                       </Button>
                     </div>
                   </Card>
                 ))}
               </div>
+            )}
 
-              <Card title="Delivery Complaints">
-                {complaints.length === 0 ? (
-                  <EmptyState
-                    icon={<CheckCircleIcon size={20} />}
-                    title="No Delivery Complaints"
-                    description="No transport complaints have been submitted on delivery legs."
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {complaints.map((c) => (
-                      <div
-                        key={c.id}
-                        className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-sm"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#242424]">
-                            {c.reason_code}
-                          </span>
-                          <Badge tone="accent">{c.status}</Badge>
-                        </div>
-                        <p className="mt-1 text-[#242424]">{c.description}</p>
-                        {c.status !== "RESOLVED" &&
-                          c.status !== "DISMISSED" && (
-                            <div className="mt-3 flex gap-2">
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() =>
-                                  void client
-                                    .updateAdminDeliveryComplaint(
-                                      c.id,
-                                      "RESOLVED",
-                                      "Reviewed and resolved by Admin",
-                                    )
-                                    .then(() => loadAdminData())
-                                }
-                              >
-                                Mark Resolved
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  void client
-                                    .updateAdminDeliveryComplaint(
-                                      c.id,
-                                      "DISMISSED",
-                                      "Dismissed after review",
-                                    )
-                                    .then(() => loadAdminData())
-                                }
-                              >
-                                Dismiss
-                              </Button>
-                            </div>
-                          )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            </div>
-          )}
-
-          {tab === "PLANS" && (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {plans.map((plan) => (
-                <Card
-                  key={plan.id}
-                  title={`${plan.name} (${plan.code})`}
-                  subtitle={`${plan.role_scope} • ${plan.tier}`}
-                  headerExtra={
-                    <Badge tone={plan.is_active ? "success" : "neutral"}>
-                      {plan.is_active ? "ACTIVE" : "INACTIVE"}
-                    </Badge>
-                  }
-                >
-                  <p className="text-2xl font-extrabold text-[#242424]">
-                    ₹{(plan.monthly_price_paise / 100).toFixed(0)}
-                    <span className="text-xs font-normal text-[#737373]">
-                      {" "}
-                      / {plan.billing_interval_days}d
-                    </span>
-                  </p>
-                  <p className="mt-2 text-xs text-[#737373]">
-                    {plan.description}
-                  </p>
-                  <div className="mt-4 flex justify-end">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void togglePlanActive(plan)}
-                    >
-                      {plan.is_active ? "Disable Plan" : "Enable Plan"}
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-
-          {tab === "DISPUTES_MODERATION" && (
-            <div className="space-y-6">
-              {evidencePolicy && (
-                <Card
-                  title={`Evidence Policy (${evidencePolicy.code})`}
-                  subtitle="DB-configured condition photo/video caps & abandoned upload cleanup"
-                >
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Input
-                      label="Min Photos"
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={minPhotoInput}
-                      onChange={(e) => setMinPhotoInput(e.target.value)}
-                    />
-                    <Input
-                      label="Max Photos"
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={maxPhotoInput}
-                      onChange={(e) => setMaxPhotoInput(e.target.value)}
-                    />
-                    <Button
-                      variant="primary"
-                      onClick={() =>
-                        void client
-                          .updateAdminEvidencePolicy({
-                            min_photo_count: Number(minPhotoInput),
-                            max_photo_count: Number(maxPhotoInput),
-                          })
-                          .then(() => {
-                            setNotice("Updated evidence policy limits.");
-                            return loadAdminData();
-                          })
-                          .catch((e) =>
-                            setError(
-                              e instanceof Error
-                                ? e.message
-                                : "Failed to update policy.",
-                            ),
-                          )
-                      }
-                    >
-                      Save Policy
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        void client
-                          .cleanupExpiredEvidence()
-                          .then((res) => {
-                            setNotice(
-                              `Cleaned up ${res.expired_count} expired upload(s).`,
-                            );
-                            return loadAdminData();
-                          })
-                          .catch((e) =>
-                            setError(
-                              e instanceof Error
-                                ? e.message
-                                : "Cleanup failed.",
-                            ),
-                          )
-                      }
-                    >
-                      Cleanup Expired Uploads
-                    </Button>
-                  </div>
-                </Card>
-              )}
-
-              <Card
-                title="Rental Disputes Queue"
-                subtitle="Inspect Rental ID, evidence checkpoints, private internal notes, and record formal resolution"
-              >
-                <div className="mb-4 flex flex-wrap gap-3">
-                  <div className="relative min-w-[200px] flex-1">
-                    <SearchIcon
-                      size={14}
-                      className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-                    />
-                    <input
-                      value={disputeSearch}
-                      onChange={(e) => setDisputeSearch(e.target.value)}
-                      placeholder="Search Dispute Code or Rental ID..."
-                      className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-1.5 pl-8 pr-3 text-sm text-[#242424]"
-                    />
-                  </div>
-                  <select
-                    value={disputeStatusFilter}
-                    onChange={(e) => setDisputeStatusFilter(e.target.value)}
-                    className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-1.5 text-sm text-[#242424]"
+            {tab === "DISPUTES_MODERATION" && (
+              <div className="space-y-5">
+                {evidencePolicy && (
+                  <Card
+                    title={`Evidence Policy (${evidencePolicy.code})`}
+                    subtitle="DB-configured condition photo/video caps & abandoned upload cleanup"
                   >
-                    <option value="">All Statuses</option>
-                    <option value="OPEN">OPEN</option>
-                    <option value="UNDER_REVIEW">UNDER_REVIEW</option>
-                    <option value="WAITING_FOR_INFORMATION">
-                      WAITING_FOR_INFORMATION
-                    </option>
-                    <option value="RESOLVED">RESOLVED</option>
-                    <option value="REJECTED">REJECTED</option>
-                    <option value="CLOSED">CLOSED</option>
-                  </select>
-                  <select
-                    value={disputeCategoryFilter}
-                    onChange={(e) => setDisputeCategoryFilter(e.target.value)}
-                    className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-1.5 text-sm text-[#242424]"
-                  >
-                    <option value="">All Categories</option>
-                    <option value="ITEM_DAMAGED">ITEM_DAMAGED</option>
-                    <option value="CONDITION_MISMATCH">
-                      CONDITION_MISMATCH
-                    </option>
-                    <option value="MISSING_ACCESSORIES">
-                      MISSING_ACCESSORIES
-                    </option>
-                    <option value="ITEM_NOT_RETURNED">ITEM_NOT_RETURNED</option>
-                    <option value="LATE_RETURN">LATE_RETURN</option>
-                    <option value="DELIVERY_DAMAGE">DELIVERY_DAMAGE</option>
-                    <option value="DELIVERY_FAILURE">DELIVERY_FAILURE</option>
-                    <option value="INCOMPLETE_HANDOVER">
-                      INCOMPLETE_HANDOVER
-                    </option>
-                    <option value="OTHER">OTHER</option>
-                  </select>
-                </div>
-
-                {filteredDisputes.length === 0 ? (
-                  <EmptyState
-                    icon={<ShieldCheckIcon size={20} />}
-                    title="No Matching Disputes"
-                    description="No rental disputes match the current filters."
-                  />
-                ) : (
-                  <div className="space-y-4">
-                    {filteredDisputes.map((dsp) => (
-                      <div
-                        key={dsp.id}
-                        className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-[#242424]">
-                            {dsp.dispute_code} • Rental {dsp.rental_code} •{" "}
-                            {dsp.category}
-                          </span>
-                          <Badge
-                            tone={
-                              dsp.status === "RESOLVED"
-                                ? "success"
-                                : dsp.status === "REJECTED" ||
-                                    dsp.status === "CLOSED"
-                                  ? "neutral"
-                                  : "accent"
-                            }
-                          >
-                            {dsp.status}
-                          </Badge>
-                        </div>
-                        <p className="mt-1.5 text-sm font-semibold text-[#242424]">
-                          {dsp.title}
-                        </p>
-                        <p className="mt-1 text-[#737373]">{dsp.description}</p>
-                        {dsp.internal_admin_notes && (
-                          <div className="mt-2 rounded-xl border border-[#EAEAEA] bg-white p-2.5 text-[#242424]">
-                            <strong>Admin-Only Internal Notes:</strong>{" "}
-                            {dsp.internal_admin_notes}
-                          </div>
-                        )}
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .getRentalEvidenceCheckpoints(dsp.rental_id)
-                                .then((cps) =>
-                                  setDisputeEvidenceMap((prev) => ({
-                                    ...prev,
-                                    [dsp.rental_id]: cps,
-                                  })),
-                                )
-                            }
-                          >
-                            Inspect Rental Condition Evidence
-                          </Button>
-                        </div>
-
-                        {(disputeEvidenceMap[dsp.rental_id] ?? []).length >
-                          0 && (
-                          <div className="mt-3 space-y-2 rounded-xl border border-[#EAEAEA] bg-white p-3">
-                            {disputeEvidenceMap[dsp.rental_id].map((cp) => (
-                              <div key={cp.id}>
-                                <p className="font-semibold text-[#242424]">
-                                  {cp.stage} ({cp.status})
-                                  {cp.exception_reason
-                                    ? ` — Exception: ${cp.exception_reason}`
-                                    : ""}
-                                </p>
-                                <div className="mt-1.5 space-y-1">
-                                  {cp.evidence_items.map((ev) => (
-                                    <div
-                                      key={ev.id}
-                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FFF9E8] px-2.5 py-1.5"
-                                    >
-                                      <span>
-                                        [{ev.submitter_role}] {ev.safe_filename}{" "}
-                                        ({ev.upload_status})
-                                      </span>
-                                      {ev.upload_status === "UPLOADED" && (
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          onClick={() =>
-                                            void client
-                                              .getEvidenceDownloadUrl(ev.id)
-                                              .then((res) =>
-                                                setAdminPreviewUrls((prev) => ({
-                                                  ...prev,
-                                                  [ev.id]: {
-                                                    url: res.download_url,
-                                                    mediaType: ev.media_type,
-                                                  },
-                                                })),
-                                              )
-                                          }
-                                        >
-                                          Signed Preview
-                                        </Button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                            {Object.entries(adminPreviewUrls).map(
-                              ([evId, p]) => (
-                                <div key={evId} className="mt-2">
-                                  {p.mediaType === "VIDEO" ? (
-                                    <video
-                                      controls
-                                      src={p.url}
-                                      className="max-h-44 rounded-lg border border-[#EAEAEA]"
-                                    />
-                                  ) : (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                      src={p.url}
-                                      alt="Evidence"
-                                      className="max-h-44 rounded-lg border border-[#EAEAEA]"
-                                    />
-                                  )}
-                                </div>
+                    <div className="flex flex-wrap items-end gap-3">
+                      <Input
+                        label="Min Photos"
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={minPhotoInput}
+                        onChange={(e) => setMinPhotoInput(e.target.value)}
+                      />
+                      <Input
+                        label="Max Photos"
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={maxPhotoInput}
+                        onChange={(e) => setMaxPhotoInput(e.target.value)}
+                      />
+                      <Button
+                        variant="primary"
+                        onClick={() =>
+                          void client
+                            .updateAdminEvidencePolicy({
+                              min_photo_count: Number(minPhotoInput),
+                              max_photo_count: Number(maxPhotoInput),
+                            })
+                            .then(() => {
+                              setNotice("Updated evidence policy limits.");
+                              return loadAdminData();
+                            })
+                            .catch((e) =>
+                              setError(
+                                e instanceof Error
+                                  ? e.message
+                                  : "Failed to update policy.",
                               ),
+                            )
+                        }
+                      >
+                        Save Policy
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          void client
+                            .cleanupExpiredEvidence()
+                            .then((res) => {
+                              setNotice(
+                                `Cleaned up ${res.expired_count} expired upload(s).`,
+                              );
+                              return loadAdminData();
+                            })
+                            .catch((e) =>
+                              setError(
+                                e instanceof Error
+                                  ? e.message
+                                  : "Cleanup failed.",
+                              ),
+                            )
+                        }
+                      >
+                        Cleanup Expired Uploads
+                      </Button>
+                    </div>
+                  </Card>
+                )}
+
+                <DataTable
+                  rows={filteredDisputes}
+                  getRowKey={(d) => d.id}
+                  searchValue={disputeSearch}
+                  onSearchChange={setDisputeSearch}
+                  searchPlaceholder="Search Dispute Code, Rental ID, or title..."
+                  emptyTitle="No Matching Disputes"
+                  emptyDescription="No rental disputes match the current filters."
+                  filterSlot={
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        aria-label="Filter dispute status"
+                        value={disputeStatusFilter}
+                        onChange={(e) => setDisputeStatusFilter(e.target.value)}
+                        className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#242424]"
+                      >
+                        <option value="">All Statuses</option>
+                        <option value="OPEN">OPEN</option>
+                        <option value="UNDER_REVIEW">UNDER_REVIEW</option>
+                        <option value="WAITING_FOR_INFORMATION">
+                          WAITING_FOR_INFORMATION
+                        </option>
+                        <option value="RESOLVED">RESOLVED</option>
+                        <option value="REJECTED">REJECTED</option>
+                        <option value="CLOSED">CLOSED</option>
+                      </select>
+                      <select
+                        aria-label="Filter dispute category"
+                        value={disputeCategoryFilter}
+                        onChange={(e) =>
+                          setDisputeCategoryFilter(e.target.value)
+                        }
+                        className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#242424]"
+                      >
+                        <option value="">All Categories</option>
+                        <option value="ITEM_DAMAGED">ITEM_DAMAGED</option>
+                        <option value="CONDITION_MISMATCH">
+                          CONDITION_MISMATCH
+                        </option>
+                        <option value="MISSING_ACCESSORIES">
+                          MISSING_ACCESSORIES
+                        </option>
+                        <option value="ITEM_NOT_RETURNED">
+                          ITEM_NOT_RETURNED
+                        </option>
+                        <option value="LATE_RETURN">LATE_RETURN</option>
+                        <option value="DELIVERY_DAMAGE">DELIVERY_DAMAGE</option>
+                        <option value="DELIVERY_FAILURE">
+                          DELIVERY_FAILURE
+                        </option>
+                        <option value="INCOMPLETE_HANDOVER">
+                          INCOMPLETE_HANDOVER
+                        </option>
+                        <option value="OTHER">OTHER</option>
+                      </select>
+                    </div>
+                  }
+                  columns={[
+                    {
+                      key: "code",
+                      header: "Dispute / Rental",
+                      sortValue: (d) => d.dispute_code,
+                      render: (d) => (
+                        <div>
+                          <span className="font-mono font-bold text-[#242424]">
+                            {d.dispute_code}
+                          </span>
+                          <p className="text-[11px] text-[#737373]">
+                            {d.rental_code}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "title",
+                      header: "Summary",
+                      sortValue: (d) => d.title,
+                      render: (d) => (
+                        <span className="font-semibold text-[#242424]">
+                          {d.title}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "category",
+                      header: "Category",
+                      sortValue: (d) => d.category,
+                      render: (d) => <Badge tone="neutral">{d.category}</Badge>,
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      sortValue: (d) => d.status,
+                      render: (d) => (
+                        <Badge
+                          tone={
+                            d.status === "RESOLVED"
+                              ? "success"
+                              : d.status === "REJECTED" || d.status === "CLOSED"
+                                ? "neutral"
+                                : "accent"
+                          }
+                        >
+                          {d.status}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      key: "inspect",
+                      header: "Case",
+                      align: "right",
+                      render: (d) => (
+                        <Button
+                          size="sm"
+                          variant={
+                            selectedDispute?.id === d.id ? "primary" : "outline"
+                          }
+                          onClick={() => setSelectedDisputeId(d.id)}
+                        >
+                          Inspect
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+
+                {selectedDispute && (
+                  <Card
+                    title={`Dispute Case: ${selectedDispute.dispute_code} (${selectedDispute.rental_code})`}
+                    subtitle={selectedDispute.title}
+                    headerExtra={
+                      <Badge tone="accent">{selectedDispute.status}</Badge>
+                    }
+                  >
+                    <p className="text-xs leading-relaxed text-[#737373]">
+                      {selectedDispute.description}
+                    </p>
+                    {selectedDispute.internal_admin_notes && (
+                      <div className="mt-3 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
+                        <strong>Admin-Only Internal Notes:</strong>{" "}
+                        {selectedDispute.internal_admin_notes}
+                      </div>
+                    )}
+
+                    <div className="mt-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .getRentalEvidenceCheckpoints(
+                              selectedDispute.rental_id,
+                            )
+                            .then((cps) =>
+                              setDisputeEvidenceMap((prev) => ({
+                                ...prev,
+                                [selectedDispute.rental_id]: cps,
+                              })),
+                            )
+                        }
+                      >
+                        Inspect Rental Condition Evidence
+                      </Button>
+                    </div>
+
+                    {(disputeEvidenceMap[selectedDispute.rental_id] ?? [])
+                      .length > 0 && (
+                      <div className="mt-3 space-y-2 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs">
+                        {disputeEvidenceMap[selectedDispute.rental_id].map(
+                          (cp) => (
+                            <div key={cp.id}>
+                              <p className="font-semibold text-[#242424]">
+                                {cp.stage} ({cp.status})
+                                {cp.exception_reason
+                                  ? ` — Exception: ${cp.exception_reason}`
+                                  : ""}
+                              </p>
+                              <div className="mt-1.5 space-y-1">
+                                {cp.evidence_items.map((ev) => (
+                                  <div
+                                    key={ev.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5"
+                                  >
+                                    <span>
+                                      [{ev.submitter_role}] {ev.safe_filename} (
+                                      {ev.upload_status})
+                                    </span>
+                                    {ev.upload_status === "UPLOADED" && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                          void client
+                                            .getEvidenceDownloadUrl(ev.id)
+                                            .then((res) =>
+                                              setAdminPreviewUrls((prev) => ({
+                                                ...prev,
+                                                [ev.id]: {
+                                                  url: res.download_url,
+                                                  mediaType: ev.media_type,
+                                                },
+                                              })),
+                                            )
+                                        }
+                                      >
+                                        Signed Preview
+                                      </Button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ),
+                        )}
+                        {Object.entries(adminPreviewUrls).map(([evId, p]) => (
+                          <div key={evId} className="mt-2">
+                            {p.mediaType === "VIDEO" ? (
+                              <video
+                                controls
+                                src={p.url}
+                                className="max-h-44 rounded-lg border border-[#EAEAEA]"
+                              />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={p.url}
+                                alt="Evidence"
+                                className="max-h-44 rounded-lg border border-[#EAEAEA]"
+                              />
                             )}
                           </div>
-                        )}
-
-                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <Input
-                            label="Admin Internal Note (Hidden)"
-                            value={internalNoteInputs[dsp.id] ?? ""}
-                            onChange={(e) =>
-                              setInternalNoteInputs((prev) => ({
-                                ...prev,
-                                [dsp.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Internal investigation notes"
-                          />
-                          <Input
-                            label="Additional Info Prompt"
-                            value={infoPromptInputs[dsp.id] ?? ""}
-                            onChange={(e) =>
-                              setInfoPromptInputs((prev) => ({
-                                ...prev,
-                                [dsp.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Ask owner/renter for info"
-                          />
-                          <Input
-                            label="Resolution / Decision Summary"
-                            value={resolutionInputs[dsp.id] ?? ""}
-                            onChange={(e) =>
-                              setResolutionInputs((prev) => ({
-                                ...prev,
-                                [dsp.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Formal decision summary"
-                          />
-                        </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .updateAdminDispute(dsp.id, {
-                                  status: "UNDER_REVIEW",
-                                  internal_admin_notes:
-                                    internalNoteInputs[dsp.id] || undefined,
-                                })
-                                .then(() => loadAdminData())
-                            }
-                          >
-                            Mark Under Review
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .updateAdminDispute(dsp.id, {
-                                  status: "WAITING_FOR_INFORMATION",
-                                  additional_info_requested_from: "BOTH",
-                                  additional_info_prompt:
-                                    infoPromptInputs[dsp.id] ||
-                                    "Please upload clarifying evidence.",
-                                })
-                                .then(() => loadAdminData())
-                            }
-                          >
-                            Request Info
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .updateAdminDispute(dsp.id, {
-                                  status: "RESOLVED",
-                                  resolution_summary:
-                                    resolutionInputs[dsp.id] ||
-                                    "Dispute reviewed and resolved by Admin.",
-                                  internal_admin_notes:
-                                    internalNoteInputs[dsp.id] || undefined,
-                                })
-                                .then(() => loadAdminData())
-                            }
-                          >
-                            Resolve Dispute
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .updateAdminDispute(dsp.id, {
-                                  status: "REJECTED",
-                                  resolution_summary:
-                                    resolutionInputs[dsp.id] ||
-                                    "Insufficient basis after review.",
-                                })
-                                .then(() => loadAdminData())
-                            }
-                          >
-                            Reject
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              void client
-                                .updateAdminDispute(dsp.id, {
-                                  status: "CLOSED",
-                                })
-                                .then(() => loadAdminData())
-                            }
-                          >
-                            Close
-                          </Button>
-                        </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
+                    )}
 
-              <Card
-                title="Review Moderation & Reported Content"
-                subtitle="Inspect flagged rental reviews and hide/remove/approve"
-              >
-                {adminReviews.length === 0 ? (
-                  <EmptyState
-                    icon={<CheckCircleIcon size={20} />}
-                    title="No Reviews Recorded"
-                    description="Completed rental reviews and moderation reports appear here."
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {adminReviews.map((rev) => {
-                      const reports = reviewReports.filter(
-                        (r) => r.review_id === rev.id,
-                      );
-                      return (
-                        <div
-                          key={rev.id}
-                          className="rounded-2xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold text-[#242424]">
-                              {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
-                              {rev.overall_rating}/5 ★ • Reports:{" "}
-                              {reports.length}
-                            </span>
-                            <Badge tone="accent">{rev.moderation_status}</Badge>
-                          </div>
-                          <p className="mt-1.5 text-sm text-[#242424]">
-                            {rev.comment}
-                          </p>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {(
-                              [
-                                "PUBLISHED",
-                                "HIDDEN",
-                                "REMOVED",
-                              ] as ReviewModerationStatus[]
-                            ).map((statusVal) => (
-                              <Button
-                                key={statusVal}
-                                size="sm"
-                                variant={
-                                  statusVal === "PUBLISHED"
-                                    ? "outline"
-                                    : "accent"
-                                }
-                                onClick={() =>
-                                  void client
-                                    .moderateAdminReview(
-                                      rev.id,
-                                      statusVal,
-                                      `Set ${statusVal} by Admin`,
-                                    )
-                                    .then(() => loadAdminData())
-                                }
-                              >
-                                Set {statusVal}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </Card>
-            </div>
-          )}
+                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                      <Input
+                        label="Admin Internal Note (Hidden)"
+                        value={internalNoteInputs[selectedDispute.id] ?? ""}
+                        onChange={(e) =>
+                          setInternalNoteInputs((prev) => ({
+                            ...prev,
+                            [selectedDispute.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Internal investigation notes"
+                      />
+                      <Input
+                        label="Additional Info Prompt"
+                        value={infoPromptInputs[selectedDispute.id] ?? ""}
+                        onChange={(e) =>
+                          setInfoPromptInputs((prev) => ({
+                            ...prev,
+                            [selectedDispute.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Ask owner/renter for info"
+                      />
+                      <Input
+                        label="Resolution Decision Summary"
+                        value={resolutionInputs[selectedDispute.id] ?? ""}
+                        onChange={(e) =>
+                          setResolutionInputs((prev) => ({
+                            ...prev,
+                            [selectedDispute.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Formal decision summary"
+                      />
+                    </div>
 
-          {tab === "USERS" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EAEAEA] bg-white p-3 shadow-card">
-                <div className="relative min-w-[220px] flex-1">
-                  <SearchIcon
-                    size={15}
-                    className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
-                  />
-                  <input
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Search user name or email..."
-                    className="w-full rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] py-2 pl-9 pr-3 text-sm text-[#242424]"
-                  />
-                </div>
-                <select
-                  value={userRoleFilter}
-                  onChange={(e) => setUserRoleFilter(e.target.value)}
-                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#242424]"
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .updateAdminDispute(selectedDispute.id, {
+                              status: "UNDER_REVIEW",
+                              internal_admin_notes:
+                                internalNoteInputs[selectedDispute.id] ||
+                                undefined,
+                            })
+                            .then(() => loadAdminData())
+                        }
+                      >
+                        Mark Under Review
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .updateAdminDispute(selectedDispute.id, {
+                              status: "WAITING_FOR_INFORMATION",
+                              additional_info_requested_from: "BOTH",
+                              additional_info_prompt:
+                                infoPromptInputs[selectedDispute.id] ||
+                                "Please upload clarifying evidence.",
+                            })
+                            .then(() => loadAdminData())
+                        }
+                      >
+                        Request Info
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .updateAdminDispute(selectedDispute.id, {
+                              status: "RESOLVED",
+                              resolution_summary:
+                                resolutionInputs[selectedDispute.id] ||
+                                "Dispute reviewed and resolved by Admin.",
+                              internal_admin_notes:
+                                internalNoteInputs[selectedDispute.id] ||
+                                undefined,
+                            })
+                            .then(() => loadAdminData())
+                        }
+                      >
+                        Resolve Dispute
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .updateAdminDispute(selectedDispute.id, {
+                              status: "REJECTED",
+                              resolution_summary:
+                                resolutionInputs[selectedDispute.id] ||
+                                "Insufficient basis after review.",
+                            })
+                            .then(() => loadAdminData())
+                        }
+                      >
+                        Reject
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          void client
+                            .updateAdminDispute(selectedDispute.id, {
+                              status: "CLOSED",
+                            })
+                            .then(() => loadAdminData())
+                        }
+                      >
+                        Close
+                      </Button>
+                    </div>
+                  </Card>
+                )}
+
+                <Card
+                  title="Review Moderation & Reported Content"
+                  subtitle="Inspect flagged rental reviews and publish/hide/remove"
                 >
-                  <option value="">All Roles</option>
-                  <option value="OWNER">OWNER</option>
-                  <option value="RENTER">RENTER</option>
-                  <option value="DELIVERY_PARTNER">DELIVERY_PARTNER</option>
-                  <option value="ADMIN">ADMIN</option>
-                </select>
+                  {adminReviews.length === 0 ? (
+                    <EmptyState
+                      icon={<CheckCircleIcon size={20} />}
+                      title="No Reviews Recorded"
+                      description="Completed rental reviews and moderation reports appear here."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {adminReviews.map((rev) => {
+                        const reports = reviewReports.filter(
+                          (r) => r.review_id === rev.id,
+                        );
+                        return (
+                          <div
+                            key={rev.id}
+                            className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold text-[#242424]">
+                                {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
+                                {rev.overall_rating}/5 ★ • Reports:{" "}
+                                {reports.length}
+                              </span>
+                              <Badge tone="accent">
+                                {rev.moderation_status}
+                              </Badge>
+                            </div>
+                            <p className="mt-1.5 text-sm text-[#242424]">
+                              {rev.comment}
+                            </p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {(
+                                [
+                                  "PUBLISHED",
+                                  "HIDDEN",
+                                  "REMOVED",
+                                ] as ReviewModerationStatus[]
+                              ).map((statusVal) => (
+                                <Button
+                                  key={statusVal}
+                                  size="sm"
+                                  variant={
+                                    statusVal === "PUBLISHED"
+                                      ? "outline"
+                                      : "accent"
+                                  }
+                                  onClick={() =>
+                                    void client
+                                      .moderateAdminReview(
+                                        rev.id,
+                                        statusVal,
+                                        `Set ${statusVal} by Admin`,
+                                      )
+                                      .then(() => loadAdminData())
+                                  }
+                                >
+                                  Set {statusVal}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
               </div>
+            )}
 
-              {filteredUsers.length === 0 ? (
-                <EmptyState
-                  icon={<UserIcon size={22} />}
-                  title="No Accounts Match Filter"
-                  description="Clear the search query or role filter to view all registered accounts."
-                />
-              ) : (
-                <div className="space-y-3">
-                  {filteredUsers.map((u) => (
-                    <Card
-                      key={u.id}
-                      title={u.full_name || u.email}
-                      subtitle={u.email}
-                      headerExtra={
-                        <div className="flex flex-wrap gap-1.5">
+            {tab === "USERS" && (
+              <div className="space-y-5">
+                <DataTable
+                  rows={filteredUsers}
+                  getRowKey={(u) => u.id}
+                  searchValue={userSearch}
+                  onSearchChange={setUserSearch}
+                  searchPlaceholder="Search user name or email..."
+                  emptyTitle="No Accounts Match Filter"
+                  emptyDescription="Clear the search query or role filter to view all registered accounts."
+                  filterSlot={
+                    <select
+                      aria-label="Filter by user role"
+                      value={userRoleFilter}
+                      onChange={(e) => setUserRoleFilter(e.target.value)}
+                      className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#242424]"
+                    >
+                      <option value="">All Roles</option>
+                      <option value="OWNER">OWNER</option>
+                      <option value="RENTER">RENTER</option>
+                      <option value="DELIVERY_PARTNER">DELIVERY_PARTNER</option>
+                      <option value="ADMIN">ADMIN</option>
+                    </select>
+                  }
+                  columns={[
+                    {
+                      key: "name",
+                      header: "Account",
+                      sortValue: (u) => u.full_name || u.email,
+                      render: (u) => (
+                        <div>
+                          <p className="font-bold text-[#242424]">
+                            {u.full_name || u.email}
+                          </p>
+                          <p className="text-[11px] text-[#737373]">
+                            {u.email}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "roles",
+                      header: "Roles",
+                      render: (u) => (
+                        <div className="flex flex-wrap gap-1">
                           {u.roles.map((r) => (
                             <Badge key={r} tone="primary">
                               {r}
                             </Badge>
                           ))}
-                          {u.delivery_approval_status && (
-                            <Badge
-                              tone={
-                                u.delivery_approval_status === "APPROVED"
-                                  ? "success"
-                                  : u.delivery_approval_status === "PENDING"
-                                    ? "accent"
-                                    : "danger"
-                              }
-                            >
-                              PARTNER: {u.delivery_approval_status}
-                            </Badge>
-                          )}
                         </div>
+                      ),
+                    },
+                    {
+                      key: "partner_status",
+                      header: "Partner KYC",
+                      sortValue: (u) => u.delivery_approval_status ?? "",
+                      render: (u) =>
+                        u.delivery_approval_status ? (
+                          <Badge
+                            tone={
+                              u.delivery_approval_status === "APPROVED"
+                                ? "success"
+                                : u.delivery_approval_status === "PENDING"
+                                  ? "accent"
+                                  : "danger"
+                            }
+                          >
+                            {u.delivery_approval_status}
+                          </Badge>
+                        ) : (
+                          <span className="text-[#737373]">—</span>
+                        ),
+                    },
+                    {
+                      key: "action",
+                      header: "Controls",
+                      align: "right",
+                      render: (u) =>
+                        u.roles.includes("DELIVERY_PARTNER") ? (
+                          <Button
+                            size="sm"
+                            variant={
+                              selectedPartnerUser?.id === u.id
+                                ? "primary"
+                                : "outline"
+                            }
+                            onClick={() => setSelectedUserId(u.id)}
+                          >
+                            Review Partner
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-[#737373]">
+                            Standard
+                          </span>
+                        ),
+                    },
+                  ]}
+                />
+
+                {selectedPartnerUser &&
+                  selectedPartnerUser.roles.includes("DELIVERY_PARTNER") && (
+                    <Card
+                      title={`Delivery Partner Controls: ${
+                        selectedPartnerUser.full_name ||
+                        selectedPartnerUser.email
+                      }`}
+                      subtitle={selectedPartnerUser.email}
+                      headerExtra={
+                        <Badge
+                          tone={
+                            selectedPartnerUser.delivery_approval_status ===
+                            "APPROVED"
+                              ? "success"
+                              : "accent"
+                          }
+                        >
+                          {selectedPartnerUser.delivery_approval_status ??
+                            "PENDING"}
+                        </Badge>
                       }
                     >
-                      <div className="space-y-3">
-                        {u.delivery_partner_profile && (
-                          <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
-                            <strong>Vehicle:</strong>{" "}
-                            {u.delivery_partner_profile.vehicle_type}
-                            {u.delivery_partner_profile.vehicle_details
-                              ? ` (${u.delivery_partner_profile.vehicle_details})`
-                              : ""}{" "}
-                            • <strong>Service Area:</strong>{" "}
-                            {u.delivery_partner_profile.service_area} •{" "}
-                            <strong>Available:</strong>{" "}
-                            {u.delivery_partner_profile.is_available
-                              ? "YES"
-                              : "NO"}
-                          </div>
-                        )}
-                        {u.roles.includes("DELIVERY_PARTNER") && (
-                          <div className="flex flex-wrap items-end gap-2">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() =>
-                                void updatePartnerStatus(u.id, "APPROVED")
-                              }
-                            >
-                              Approve / Reactivate
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                void updatePartnerStatus(u.id, "SUSPENDED")
-                              }
-                            >
-                              Suspend
-                            </Button>
-                            <div className="min-w-[200px] flex-1">
-                              <Input
-                                label="Rejection Reason"
-                                value={rejectReasons[u.id] ?? ""}
-                                onChange={(e) =>
-                                  setRejectReasons((prev) => ({
-                                    ...prev,
-                                    [u.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Reason if rejecting"
-                              />
-                            </div>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                void updatePartnerStatus(u.id, "REJECTED")
-                              }
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        )}
+                      {selectedPartnerUser.delivery_partner_profile && (
+                        <div className="mb-4 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-3 text-xs text-[#242424]">
+                          <strong>Vehicle:</strong>{" "}
+                          {
+                            selectedPartnerUser.delivery_partner_profile
+                              .vehicle_type
+                          }
+                          {selectedPartnerUser.delivery_partner_profile
+                            .vehicle_details
+                            ? ` (${selectedPartnerUser.delivery_partner_profile.vehicle_details})`
+                            : ""}{" "}
+                          • <strong>Service Area:</strong>{" "}
+                          {
+                            selectedPartnerUser.delivery_partner_profile
+                              .service_area
+                          }{" "}
+                          • <strong>Available:</strong>{" "}
+                          {selectedPartnerUser.delivery_partner_profile
+                            .is_available
+                            ? "YES"
+                            : "NO"}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-end gap-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() =>
+                            void updatePartnerStatus(
+                              selectedPartnerUser.id,
+                              "APPROVED",
+                            )
+                          }
+                        >
+                          Approve / Reactivate
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void updatePartnerStatus(
+                              selectedPartnerUser.id,
+                              "SUSPENDED",
+                            )
+                          }
+                        >
+                          Suspend
+                        </Button>
+                        <div className="min-w-[200px] flex-1">
+                          <Input
+                            label="Rejection Reason"
+                            value={rejectReasons[selectedPartnerUser.id] ?? ""}
+                            onChange={(e) =>
+                              setRejectReasons((prev) => ({
+                                ...prev,
+                                [selectedPartnerUser.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Reason if rejecting"
+                          />
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void updatePartnerStatus(
+                              selectedPartnerUser.id,
+                              "REJECTED",
+                            )
+                          }
+                        >
+                          Reject
+                        </Button>
                       </div>
                     </Card>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
+                  )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

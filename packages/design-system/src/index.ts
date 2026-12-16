@@ -16,6 +16,11 @@ export {
   type ButtonVariant,
 } from "./components/Button";
 export { Card, type CardProps } from "./components/Card";
+export {
+  DataTable,
+  type DataTableColumn,
+  type DataTableProps,
+} from "./components/DataTable";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export {
   HandoverVerificationCard,
