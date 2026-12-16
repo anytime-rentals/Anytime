@@ -3,40 +3,58 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.deps import AuthContext, ensure_utc, require_roles
+from app.config import Settings, get_settings
+from app.core.deps import AuthContext, ensure_utc, require_admin_scopes, require_roles
 from app.core.enums import (
+    AdminPermissionScope,
+    ChatReportStatus,
     DeliveryApprovalStatus,
     DeliveryComplaintStatus,
     DeliveryLegStatus,
     DeliveryLegType,
     DisputeCategory,
     DisputeStatus,
+    SecurityEventSeverity,
     SubscriptionStatus,
     UserRole,
+    VerificationScope,
+    VerificationStatus,
 )
 from app.core.exceptions import AnytimeError
 from app.database import get_db
 from app.models import (
     AdminAuditLog,
     AuthSession,
+    DeliveryChatMessage,
     DeliveryComplaint,
+    DeliveryConversation,
     DeliveryJob,
     DeliveryPartnerProfile,
     DeliveryPricingConfig,
     Item,
     MembershipPlan,
+    Notification,
     Rental,
     RentalReview,
+    SecurityEvent,
     User,
     UserMembership,
+    UserRoleAssignment,
+    UserVerification,
 )
+from app.modules.auth.security_service import mask_ip_address, record_security_event
 from app.modules.categories.service import (
     admin_create_category,
     admin_list_categories,
     admin_update_category,
+)
+from app.modules.chat.service import (
+    admin_get_chat_transcript,
+    admin_list_chat_reports,
+    admin_moderate_chat_report,
 )
 from app.modules.delivery.job_service import (
     admin_assign_or_offer_job,
@@ -64,17 +82,32 @@ from app.modules.evidence_disputes.review_service import (
 from app.modules.listings.service import serialize_item
 from app.modules.memberships.service import serialize_plan
 from app.modules.rentals.rental_service import serialize_rental
+from app.modules.verifications.service import (
+    admin_decide_verification,
+    admin_get_verification_document_url,
+    admin_list_verifications,
+)
 from app.schemas import (
     AdminAuditLogOut,
+    AdminChatModerationRequest,
+    AdminChatTranscriptRequest,
     AdminDeliveryMetricsOut,
     AdminDisputeOut,
     AdminDisputeUpdateRequest,
     AdminOverviewOut,
+    AdminRetentionRunOut,
     AdminReviewModerationRequest,
+    AdminScopeUpdateRequest,
     AdminUserOut,
+    AdminUserSuspensionRequest,
+    AdminVerificationAccessRequest,
+    AdminVerificationDecisionRequest,
+    AdminVerificationDocumentUrlOut,
     CategoryCreateRequest,
     CategoryOut,
     CategoryUpdateRequest,
+    ChatMessageOut,
+    ChatReportOut,
     DeliveryComplaintOut,
     DeliveryComplaintUpdateRequest,
     DeliveryJobAssignRequest,
@@ -95,7 +128,10 @@ from app.schemas import (
     RentalOut,
     RentalReviewOut,
     ReviewReportOut,
+    SecurityEventOut,
+    UserVerificationOut,
 )
+from app.services.observability import observability, redact_sensitive_dict
 from app.services.storage import StorageProviderProtocol
 
 router = APIRouter(
@@ -194,6 +230,16 @@ def list_admin_users(
             roles=[UserRole(r.role) for r in u.role_assignments if r.is_active],
             is_active=u.is_active,
             is_verified=u.is_verified,
+            suspended_at=ensure_utc(u.suspended_at) if u.suspended_at else None,
+            suspension_reason=u.suspension_reason,
+            admin_scope=next(
+                (
+                    r.admin_scope or AdminPermissionScope.SUPER_ADMIN.value
+                    for r in u.role_assignments
+                    if r.is_active and r.role == UserRole.ADMIN.value
+                ),
+                None,
+            ),
             delivery_approval_status=(
                 DeliveryApprovalStatus(u.delivery_partner_profile.approval_status)
                 if u.delivery_partner_profile
@@ -1069,3 +1115,404 @@ def list_admin_rentals_route(
         ).all()
     )
     return [serialize_rental(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Trust, Verification Review, Chat Moderation, User Suspension & Observability
+# ---------------------------------------------------------------------------
+
+
+@router.patch("/users/{user_id}/admin-scope")
+def patch_admin_user_scope(
+    user_id: UUID,
+    payload: AdminScopeUpdateRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(require_admin_scopes(AdminPermissionScope.SUPER_ADMIN)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, object]:
+    """Assign granular Admin permission scope (SUPER_ADMIN only)."""
+    assignment = db.scalar(
+        select(UserRoleAssignment).where(
+            UserRoleAssignment.user_id == user_id,
+            UserRoleAssignment.role == UserRole.ADMIN.value,
+            UserRoleAssignment.is_active.is_(True),
+        )
+    )
+    if assignment is None:
+        raise AnytimeError(
+            code="ADMIN_ROLE_NOT_FOUND",
+            message="Target user does not hold an active ADMIN role.",
+            status_code=404,
+        )
+    prev_scope = assignment.admin_scope
+    assignment.admin_scope = payload.admin_scope.value
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="ADMIN_SCOPE_UPDATED",
+        entity_type="user",
+        entity_id=user_id,
+        metadata={
+            "from_scope": prev_scope,
+            "to_scope": payload.admin_scope.value,
+            "reason": payload.reason.strip(),
+        },
+    )
+    db.commit()
+    return {"user_id": str(user_id), "admin_scope": assignment.admin_scope}
+
+
+@router.post("/users/{user_id}/suspend")
+def post_suspend_or_unsuspend_user(
+    user_id: UUID,
+    payload: AdminUserSuspensionRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, object]:
+    """Suspend or unsuspend an account cleanly and revoke all active sessions immediately."""
+    if user_id == auth_ctx.user.id:
+        raise AnytimeError(
+            code="CANNOT_SUSPEND_SELF",
+            message="Administrators cannot suspend their own account.",
+            status_code=400,
+        )
+    target = db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise AnytimeError(code="USER_NOT_FOUND", message="User not found.", status_code=404)
+
+    now = datetime.now(UTC)
+    if payload.suspended:
+        target.suspended_at = now
+        target.suspension_reason = payload.reason.strip()
+        target.suspended_by_admin_id = auth_ctx.user.id
+        sessions = list(
+            db.scalars(
+                select(AuthSession).where(
+                    AuthSession.user_id == target.id,
+                    AuthSession.revoked_at.is_(None),
+                )
+            ).all()
+        )
+        for sess in sessions:
+            sess.revoked_at = now
+            sess.revoked_reason = "ACCOUNT_SUSPENDED"
+    else:
+        target.suspended_at = None
+        target.suspension_reason = None
+        target.suspended_by_admin_id = None
+
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="USER_SUSPENDED" if payload.suspended else "USER_UNSUSPENDED",
+        entity_type="user",
+        entity_id=target.id,
+        metadata={"reason": payload.reason.strip()},
+    )
+    record_security_event(
+        db,
+        event_type="ACCOUNT_SUSPENDED" if payload.suspended else "ACCOUNT_UNSUSPENDED",
+        severity=SecurityEventSeverity.WARN,
+        user_id=target.id,
+        details={"admin_id": str(auth_ctx.user.id), "reason": payload.reason.strip()},
+    )
+    db.commit()
+    return {
+        "user_id": str(target.id),
+        "suspended": payload.suspended,
+        "suspended_at": target.suspended_at.isoformat() if target.suspended_at else None,
+    }
+
+
+@router.get("/verifications", response_model=list[UserVerificationOut])
+def get_admin_verifications(
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[VerificationStatus | None, Query(alias="status")] = None,
+    scope: Annotated[VerificationScope | None, Query()] = None,
+) -> list[UserVerificationOut]:
+    """List identity and partner verification requests for authorized Trust Admins only."""
+    return admin_list_verifications(
+        db, status_filter=status_filter, scope_filter=scope
+    )
+
+
+@router.post(
+    "/verifications/{verification_id}/document-url",
+    response_model=AdminVerificationDocumentUrlOut,
+)
+def post_admin_verification_document_url(
+    verification_id: UUID,
+    payload: AdminVerificationAccessRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[StorageProviderProtocol, Depends(get_storage_dep)],
+) -> AdminVerificationDocumentUrlOut:
+    """Issue short-lived KYC document download URL only with logged reason & trust scope."""
+    return admin_get_verification_document_url(
+        db,
+        verification_id=verification_id,
+        admin_auth=auth_ctx,
+        reason=payload.reason,
+        storage=storage,
+        settings=settings,
+    )
+
+
+@router.patch("/verifications/{verification_id}", response_model=UserVerificationOut)
+def patch_admin_decide_verification(
+    verification_id: UUID,
+    payload: AdminVerificationDecisionRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> UserVerificationOut:
+    """Approve, reject, or request resubmission on identity/partner verification."""
+    return admin_decide_verification(
+        db,
+        verification_id=verification_id,
+        admin_auth=auth_ctx,
+        payload=payload,
+        settings=settings,
+    )
+
+
+@router.get("/chat/reports", response_model=list[ChatReportOut])
+def get_admin_chat_reports(
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[ChatReportStatus | None, Query(alias="status")] = None,
+) -> list[ChatReportOut]:
+    """List delivery chat abuse reports for Trust & Safety review."""
+    return admin_list_chat_reports(db, status_filter=status_filter)
+
+
+@router.post("/chat/reports/{report_id}/transcript", response_model=list[ChatMessageOut])
+def post_admin_chat_transcript(
+    report_id: UUID,
+    payload: AdminChatTranscriptRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ChatMessageOut]:
+    """Inspect reported chat transcript strictly with explicit logged reason & Trust scope."""
+    return admin_get_chat_transcript(
+        db,
+        report_id=report_id,
+        admin_auth=auth_ctx,
+        reason=payload.reason,
+    )
+
+
+@router.patch("/chat/reports/{report_id}", response_model=ChatReportOut)
+def patch_admin_moderate_chat_report(
+    report_id: UUID,
+    payload: AdminChatModerationRequest,
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ChatReportOut:
+    """Resolve a reported chat thread and optionally freeze/close conversation."""
+    return admin_moderate_chat_report(
+        db,
+        report_id=report_id,
+        admin_auth=auth_ctx,
+        payload=payload,
+        settings=settings,
+    )
+
+
+@router.get("/security/events", response_model=list[SecurityEventOut])
+def get_admin_security_events(
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    severity: Annotated[SecurityEventSeverity | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[SecurityEventOut]:
+    """List redacted security audit events for Security Auditors and Super Admins."""
+    stmt = select(SecurityEvent).order_by(SecurityEvent.created_at.desc()).limit(limit)
+    if severity is not None:
+        stmt = stmt.where(SecurityEvent.severity == severity.value)
+    rows = list(db.scalars(stmt).all())
+    return [
+        SecurityEventOut(
+            id=ev.id,
+            user_id=ev.user_id,
+            event_type=ev.event_type,
+            severity=SecurityEventSeverity(ev.severity),
+            masked_ip=mask_ip_address(ev.ip_address),
+            request_id=ev.request_id,
+            details=redact_sensitive_dict(ev.details_json),
+            created_at=ensure_utc(ev.created_at),
+        )
+        for ev in rows
+    ]
+
+
+@router.get("/observability/metrics")
+def get_admin_observability_metrics(
+    _auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """Live API latency percentiles, DB pool telemetry, Redis health, and WS metrics."""
+    return observability.snapshot(settings)
+
+
+@router.post("/retention/purge", response_model=AdminRetentionRunOut)
+def post_admin_retention_purge(
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[StorageProviderProtocol, Depends(get_storage_dep)],
+) -> AdminRetentionRunOut:
+    """Enforce configured retention policies across notifications, chat history, and KYC docs."""
+    now = datetime.now(UTC)
+
+    expired_notifs = int(
+        db.execute(
+            delete(Notification).where(
+                Notification.expires_at.is_not(None),
+                Notification.expires_at <= now,
+            )
+        ).rowcount
+        or 0
+    )
+
+    expired_convs = list(
+        db.scalars(
+            select(DeliveryConversation).where(
+                DeliveryConversation.retention_until.is_not(None),
+                DeliveryConversation.retention_until <= now,
+            )
+        ).all()
+    )
+    redacted_msgs = 0
+    for conv in expired_convs:
+        msgs = list(
+            db.scalars(
+                select(DeliveryChatMessage).where(
+                    DeliveryChatMessage.conversation_id == conv.id,
+                    DeliveryChatMessage.deleted_at.is_(None),
+                )
+            ).all()
+        )
+        for msg in msgs:
+            msg.body = "[Expired by retention policy]"
+            msg.deleted_at = now
+            redacted_msgs += 1
+
+    expired_kyc = list(
+        db.scalars(
+            select(UserVerification).where(
+                UserVerification.retention_expires_at.is_not(None),
+                UserVerification.retention_expires_at <= now,
+                UserVerification.purged_at.is_(None),
+                UserVerification.document_object_key.is_not(None),
+            )
+        ).all()
+    )
+    purged_kyc = 0
+    for ver in expired_kyc:
+        if ver.document_object_key:
+            storage.delete_object(object_key=ver.document_object_key)
+        ver.purged_at = now
+        ver.document_object_key = None
+        purged_kyc += 1
+
+    _record_admin_audit(
+        db,
+        admin_id=auth_ctx.user.id,
+        action="RETENTION_PURGE_EXECUTED",
+        entity_type="system_retention",
+        entity_id="policy",
+        metadata={
+            "expired_notifications_deleted": expired_notifs,
+            "expired_chat_messages_redacted": redacted_msgs,
+            "expired_kyc_objects_purged": purged_kyc,
+        },
+    )
+    db.commit()
+    return AdminRetentionRunOut(
+        expired_notifications_deleted=expired_notifs,
+        expired_chat_messages_redacted=redacted_msgs,
+        expired_kyc_objects_purged=purged_kyc,
+        ran_at=now,
+    )

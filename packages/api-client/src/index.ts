@@ -1,25 +1,39 @@
 import type {
+  AccountDeletionResponse,
   AdminAuditLog,
   AdminDeliveryMetrics,
   AdminDispute,
+  AdminObservabilityMetrics,
   AdminOverview,
+  AdminPermissionScope,
+  AdminRetentionRunResult,
   AdminUserSummary,
+  AdminVerificationDocumentUrl,
   ApiErrorPayload,
   AuthOtpAckResponse,
   AuthOtpPurpose,
   AuthOtpVerifyResponse,
   AuthResponse,
+  AuthSessionSummary,
   AvailabilityBlock,
   AvailabilityBlockCreateRequest,
+  AvatarUploadResult,
   CategoryCreateRequest,
   CategoryNode,
   CategoryUpdateRequest,
+  ChatMessage,
+  ChatMessageType,
+  ChatReport,
+  ChatReportStatus,
   ConditionStage,
   ConfirmNegotiationResponse,
+  ContactVerifyAck,
   CounterOfferCreate,
+  DataExportRecord,
   DeliveryApprovalStatus,
   DeliveryComplaint,
   DeliveryComplaintStatus,
+  DeliveryConversation,
   DeliveryJob,
   DeliveryPartnerProfile,
   DeliveryPartnerSummary,
@@ -57,7 +71,10 @@ import type {
   MyMembershipsResponse,
   NegotiationMessage,
   NegotiationSummary,
+  NotificationFeed,
   PartnerLocationUpdateRequest,
+  ProfileDashboard,
+  PublicProfile,
   RegisterRequest,
   RentalAgreement,
   RentalEvidence,
@@ -69,13 +86,22 @@ import type {
   RentalStatus,
   ReviewModerationStatus,
   ReviewReport,
+  ReviewSubjectRole,
   RouteEstimate,
+  SecurityEventRecord,
+  SecurityEventSeverity,
   SwitchRoleResponse,
   UpdateDeliveryPartnerProfileRequest,
   UpdateProfileRequest,
   UserMembership,
+  UserNotification,
+  UserPreferences,
   UserRole,
   UserSummary,
+  UserVerificationRecord,
+  VerificationPresignResponse,
+  VerificationScope,
+  VerificationStatus,
 } from "@anytime/shared-types";
 
 export class ApiClientError extends Error {
@@ -100,6 +126,8 @@ export interface StoredTokens {
 export interface ApiClientConfig {
   baseUrl: string;
   getAuthToken?: () => string | null | undefined;
+  getRefreshToken?: () => string | null | undefined;
+  onTokensRefreshed?: (tokens: StoredTokens) => void;
 }
 
 export function createBrowserTokenStorage(storageKey = "anytime_auth_tokens") {
@@ -133,15 +161,57 @@ export function createBrowserTokenStorage(storageKey = "anytime_auth_tokens") {
 export class AnytimeApiClient {
   private readonly baseUrl: string;
   private readonly getAuthToken?: () => string | null | undefined;
+  private readonly getRefreshToken?: () => string | null | undefined;
+  private readonly onTokensRefreshed?: (tokens: StoredTokens) => void;
+  private refreshPromise: Promise<StoredTokens | null> | null = null;
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.getAuthToken = config.getAuthToken;
+    this.getRefreshToken = config.getRefreshToken;
+    this.onTokensRefreshed = config.onTokensRefreshed;
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async tryRefreshSession(): Promise<StoredTokens | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+    const refreshToken = this.getRefreshToken?.();
+    if (!refreshToken) return null;
+    this.refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!res.ok) return null;
+        const body = (await res.json()) as AuthResponse;
+        const next: StoredTokens = {
+          accessToken: body.tokens.access_token,
+          refreshToken: body.tokens.refresh_token,
+        };
+        this.onTokensRefreshed?.(next);
+        return next;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
+  }
+
+  async request<T>(
+    path: string,
+    init: RequestInit = {},
+    allowRefreshRetry = true,
+  ): Promise<T> {
     const headers = new Headers(init.headers);
-    if (!headers.has("Content-Type") && init.body) {
+    const isBinary =
+      typeof Blob !== "undefined" &&
+      (init.body instanceof Blob || init.body instanceof ArrayBuffer);
+    if (!headers.has("Content-Type") && init.body && !isBinary) {
       headers.set("Content-Type", "application/json");
     }
 
@@ -151,10 +221,31 @@ export class AnytimeApiClient {
     }
 
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-    const response = await fetch(`${this.baseUrl}${normalizedPath}`, {
+    let response = await fetch(`${this.baseUrl}${normalizedPath}`, {
       ...init,
       headers,
     });
+
+    if (
+      response.status === 401 &&
+      allowRefreshRetry &&
+      !normalizedPath.startsWith("/auth/login") &&
+      !normalizedPath.startsWith("/auth/register") &&
+      !normalizedPath.startsWith("/auth/refresh")
+    ) {
+      const refreshed = await this.tryRefreshSession();
+      if (refreshed) {
+        const retryHeaders = new Headers(init.headers);
+        if (!retryHeaders.has("Content-Type") && init.body && !isBinary) {
+          retryHeaders.set("Content-Type", "application/json");
+        }
+        retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`);
+        response = await fetch(`${this.baseUrl}${normalizedPath}`, {
+          ...init,
+          headers: retryHeaders,
+        });
+      }
+    }
 
     if (!response.ok) {
       let payload: ApiErrorPayload = {
@@ -970,10 +1061,17 @@ export class AnytimeApiClient {
   createRentalReview(
     rentalId: string,
     payload: {
+      target_role?: ReviewSubjectRole;
+      delivery_job_id?: string;
       overall_rating: number;
       condition_rating?: number;
       communication_rating?: number;
       punctuality_rating?: number;
+      accuracy_rating?: number;
+      item_care_rating?: number;
+      timeliness_rating?: number;
+      professionalism_rating?: number;
+      item_handling_rating?: number;
       comment: string;
     },
   ): Promise<RentalReview> {
@@ -991,6 +1089,16 @@ export class AnytimeApiClient {
 
   getItemReviews(itemId: string): Promise<RentalReview[]> {
     return this.request<RentalReview[]>(`/reviews/items/${itemId}`, {
+      method: "GET",
+    });
+  }
+
+  getUserReviews(
+    userId: string,
+    subjectRole?: ReviewSubjectRole,
+  ): Promise<RentalReview[]> {
+    const qs = subjectRole ? `?subject_role=${subjectRole}` : "";
+    return this.request<RentalReview[]>(`/reviews/users/${userId}${qs}`, {
       method: "GET",
     });
   }
@@ -1259,6 +1367,396 @@ export class AnytimeApiClient {
     if (!token) return null;
     const wsBase = this.baseUrl.replace(/^http/, "ws");
     return `${wsBase}/location/ws/delivery-jobs/${jobId}?token=${encodeURIComponent(token)}`;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auth Sessions & Password Security
+  // -------------------------------------------------------------------------
+
+  getSessions(): Promise<AuthSessionSummary[]> {
+    return this.request<AuthSessionSummary[]>("/auth/sessions", {
+      method: "GET",
+    });
+  }
+
+  revokeSession(sessionId: string): Promise<void> {
+    return this.request<void>(`/auth/sessions/${sessionId}`, {
+      method: "DELETE",
+    });
+  }
+
+  revokeOtherSessions(): Promise<{ revoked_count: number; message: string }> {
+    return this.request<{ revoked_count: number; message: string }>(
+      "/auth/sessions/revoke-others",
+      { method: "POST" },
+    );
+  }
+
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ revoked_count: number; message: string }> {
+    return this.request<{ revoked_count: number; message: string }>(
+      "/auth/change-password",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      },
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Unified Profile Dashboard, Public Profile, Preferences & Data Rights
+  // -------------------------------------------------------------------------
+
+  getProfileDashboard(): Promise<ProfileDashboard> {
+    return this.request<ProfileDashboard>("/users/me/dashboard", {
+      method: "GET",
+    });
+  }
+
+  getPublicProfile(userId: string): Promise<PublicProfile> {
+    return this.request<PublicProfile>(`/users/${userId}/public-profile`, {
+      method: "GET",
+    });
+  }
+
+  uploadAvatar(file: File | Blob): Promise<AvatarUploadResult> {
+    const mime = file.type || "image/jpeg";
+    return this.request<AvatarUploadResult>("/users/me/avatar", {
+      method: "POST",
+      headers: { "Content-Type": mime },
+      body: file,
+    });
+  }
+
+  getPreferences(): Promise<UserPreferences> {
+    return this.request<UserPreferences>("/users/me/preferences", {
+      method: "GET",
+    });
+  }
+
+  updatePreferences(
+    payload: Partial<UserPreferences>,
+  ): Promise<UserPreferences> {
+    return this.request<UserPreferences>("/users/me/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  requestDataExport(): Promise<DataExportRecord> {
+    return this.request<DataExportRecord>("/users/me/data-export", {
+      method: "POST",
+    });
+  }
+
+  getDataExports(): Promise<DataExportRecord[]> {
+    return this.request<DataExportRecord[]>("/users/me/data-exports", {
+      method: "GET",
+    });
+  }
+
+  requestAccountDeletion(reason: string): Promise<AccountDeletionResponse> {
+    return this.request<AccountDeletionResponse>("/users/me/deletion-request", {
+      method: "POST",
+      body: JSON.stringify({ reason, confirm_phrase: "DELETE_MY_ACCOUNT" }),
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Identity, Email & Phone Verifications
+  // -------------------------------------------------------------------------
+
+  getMyVerifications(): Promise<UserVerificationRecord[]> {
+    return this.request<UserVerificationRecord[]>("/verifications/me", {
+      method: "GET",
+    });
+  }
+
+  requestContactVerification(
+    scope: "EMAIL" | "PHONE",
+  ): Promise<ContactVerifyAck> {
+    return this.request<ContactVerifyAck>("/verifications/contact/request", {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+  }
+
+  confirmContactVerification(
+    scope: "EMAIL" | "PHONE",
+    code: string,
+  ): Promise<UserVerificationRecord> {
+    return this.request<UserVerificationRecord>(
+      "/verifications/contact/confirm",
+      {
+        method: "POST",
+        body: JSON.stringify({ scope, code }),
+      },
+    );
+  }
+
+  presignIdentityDocument(payload: {
+    document_type: "PASSPORT" | "DRIVING_LICENSE" | "NATIONAL_ID" | "PARTNER_ID";
+    filename: string;
+    mime_type: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+    file_size_bytes: number;
+  }): Promise<VerificationPresignResponse> {
+    return this.request<VerificationPresignResponse>(
+      "/verifications/identity/presign",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  submitIdentityVerification(
+    verificationId: string,
+    submittedNote?: string,
+  ): Promise<UserVerificationRecord> {
+    return this.request<UserVerificationRecord>(
+      "/verifications/identity/submit",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          verification_id: verificationId,
+          submitted_note: submittedNote || undefined,
+        }),
+      },
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Delivery Partner In-App Chat
+  // -------------------------------------------------------------------------
+
+  getMyChatConversations(): Promise<DeliveryConversation[]> {
+    return this.request<DeliveryConversation[]>("/chat/conversations", {
+      method: "GET",
+    });
+  }
+
+  getDeliveryJobChat(jobId: string): Promise<DeliveryConversation> {
+    return this.request<DeliveryConversation>(`/chat/jobs/${jobId}`, {
+      method: "GET",
+    });
+  }
+
+  sendDeliveryChatMessage(
+    jobId: string,
+    payload: {
+      body: string;
+      message_type?: ChatMessageType;
+      is_quick_reply?: boolean;
+      client_message_id?: string;
+    },
+  ): Promise<ChatMessage> {
+    return this.request<ChatMessage>(`/chat/jobs/${jobId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  markDeliveryChatRead(
+    jobId: string,
+  ): Promise<{ conversation_id: string; unread_count: number }> {
+    return this.request<{ conversation_id: string; unread_count: number }>(
+      `/chat/jobs/${jobId}/read`,
+      { method: "POST" },
+    );
+  }
+
+  reportDeliveryChat(
+    jobId: string,
+    payload: {
+      message_id?: string;
+      reason: string;
+      details?: string;
+      block_chat?: boolean;
+    },
+  ): Promise<ChatReport> {
+    return this.request<ChatReport>(`/chat/jobs/${jobId}/report`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getDeliveryChatWebSocketUrl(jobId: string): string | null {
+    const token = this.getAuthToken?.();
+    if (!token) return null;
+    const wsBase = this.baseUrl.replace(/^http/, "ws");
+    return `${wsBase}/chat/ws/jobs/${jobId}?token=${encodeURIComponent(token)}`;
+  }
+
+  // -------------------------------------------------------------------------
+  // Unified Notifications
+  // -------------------------------------------------------------------------
+
+  getNotifications(
+    unreadOnly = false,
+    limit = 40,
+    offset = 0,
+  ): Promise<NotificationFeed> {
+    const params = new URLSearchParams({
+      unread_only: unreadOnly ? "true" : "false",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    return this.request<NotificationFeed>(`/notifications?${params.toString()}`, {
+      method: "GET",
+    });
+  }
+
+  markNotificationRead(notificationId: string): Promise<UserNotification> {
+    return this.request<UserNotification>(
+      `/notifications/${notificationId}/read`,
+      { method: "POST" },
+    );
+  }
+
+  markAllNotificationsRead(): Promise<{ marked_read: number }> {
+    return this.request<{ marked_read: number }>("/notifications/read-all", {
+      method: "POST",
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin Trust, Verification, Chat Moderation, Security & Observability
+  // -------------------------------------------------------------------------
+
+  getAdminVerifications(
+    status?: VerificationStatus,
+    scope?: VerificationScope,
+  ): Promise<UserVerificationRecord[]> {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (scope) params.set("scope", scope);
+    const qs = params.toString();
+    return this.request<UserVerificationRecord[]>(
+      `/admin/verifications${qs ? `?${qs}` : ""}`,
+      { method: "GET" },
+    );
+  }
+
+  getAdminVerificationDocumentUrl(
+    verificationId: string,
+    reason: string,
+  ): Promise<AdminVerificationDocumentUrl> {
+    return this.request<AdminVerificationDocumentUrl>(
+      `/admin/verifications/${verificationId}/document-url`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      },
+    );
+  }
+
+  decideAdminVerification(
+    verificationId: string,
+    payload: {
+      status: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "RESUBMISSION_REQUIRED";
+      rejection_reason?: string;
+      note?: string;
+    },
+  ): Promise<UserVerificationRecord> {
+    return this.request<UserVerificationRecord>(
+      `/admin/verifications/${verificationId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  getAdminChatReports(status?: ChatReportStatus): Promise<ChatReport[]> {
+    const qs = status ? `?status=${status}` : "";
+    return this.request<ChatReport[]>(`/admin/chat/reports${qs}`, {
+      method: "GET",
+    });
+  }
+
+  getAdminChatTranscript(
+    reportId: string,
+    reason: string,
+  ): Promise<ChatMessage[]> {
+    return this.request<ChatMessage[]>(
+      `/admin/chat/reports/${reportId}/transcript`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      },
+    );
+  }
+
+  moderateAdminChatReport(
+    reportId: string,
+    payload: {
+      status: "REVIEWED" | "ACTION_TAKEN" | "DISMISSED";
+      resolution_notes?: string;
+      close_conversation?: boolean;
+    },
+  ): Promise<ChatReport> {
+    return this.request<ChatReport>(`/admin/chat/reports/${reportId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  suspendAdminUser(
+    userId: string,
+    suspended: boolean,
+    reason: string,
+  ): Promise<{ user_id: string; suspended: boolean; suspended_at?: string | null }> {
+    return this.request<{ user_id: string; suspended: boolean; suspended_at?: string | null }>(
+      `/admin/users/${userId}/suspend`,
+      {
+        method: "POST",
+        body: JSON.stringify({ suspended, reason }),
+      },
+    );
+  }
+
+  updateAdminUserScope(
+    userId: string,
+    adminScope: AdminPermissionScope,
+    reason: string,
+  ): Promise<{ user_id: string; admin_scope: string }> {
+    return this.request<{ user_id: string; admin_scope: string }>(
+      `/admin/users/${userId}/admin-scope`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ admin_scope: adminScope, reason }),
+      },
+    );
+  }
+
+  getAdminSecurityEvents(
+    severity?: SecurityEventSeverity,
+    limit = 100,
+  ): Promise<SecurityEventRecord[]> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (severity) params.set("severity", severity);
+    return this.request<SecurityEventRecord[]>(
+      `/admin/security/events?${params.toString()}`,
+      { method: "GET" },
+    );
+  }
+
+  getAdminObservabilityMetrics(): Promise<AdminObservabilityMetrics> {
+    return this.request<AdminObservabilityMetrics>(
+      "/admin/observability/metrics",
+      { method: "GET" },
+    );
+  }
+
+  runAdminRetentionPurge(): Promise<AdminRetentionRunResult> {
+    return this.request<AdminRetentionRunResult>("/admin/retention/purge", {
+      method: "POST",
+    });
   }
 }
 

@@ -16,6 +16,12 @@ class UserProfileOut(BaseModel):
     city: str | None = None
     neighborhood: str | None = None
     avatar_url: str | None = None
+    avatar_thumb_url: str | None = None
+    preferred_city: str | None = None
+    preferred_lat: float | None = None
+    preferred_lng: float | None = None
+    show_neighborhood_publicly: bool = True
+    allow_public_reviews: bool = True
 
 
 class UserProfileUpdateRequest(BaseModel):
@@ -27,6 +33,12 @@ class UserProfileUpdateRequest(BaseModel):
     city: str | None = Field(default=None, max_length=100)
     neighborhood: str | None = Field(default=None, max_length=100)
     avatar_url: str | None = Field(default=None, max_length=500)
+    avatar_thumb_url: str | None = Field(default=None, max_length=500)
+    preferred_city: str | None = Field(default=None, max_length=100)
+    preferred_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    preferred_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    show_neighborhood_publicly: bool | None = None
+    allow_public_reviews: bool | None = None
     phone: str | None = Field(default=None, max_length=32)
 
 
@@ -71,7 +83,10 @@ class UserSummaryOut(BaseModel):
     active_role: UserRole
     roles: list[UserRole]
     is_verified: bool
+    email_verified: bool = False
+    phone_verified: bool = False
     is_active: bool
+    suspended_at: datetime | None = None
     created_at: datetime
     profile: UserProfileOut
     delivery_partner_profile: DeliveryPartnerProfileOut | None = None
@@ -180,3 +195,33 @@ class AuthOtpVerifyOut(BaseModel):
     purpose: AuthOtpPurpose
     user: UserSummaryOut
     tokens: TokenPair | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    """Authenticated password update payload."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class AuthSessionOut(BaseModel):
+    """Sanitized active session entry (never exposes token hashes or raw full IP)."""
+
+    id: UUID
+    active_role: UserRole
+    user_agent: str | None = None
+    masked_ip: str | None = None
+    is_current: bool
+    created_at: datetime
+    last_used_at: datetime | None = None
+    rotated_at: datetime | None = None
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    revoked_reason: str | None = None
+
+
+class SessionRevokeAckResponse(BaseModel):
+    """Result of revoking other active sessions."""
+
+    revoked_count: int
+    message: str

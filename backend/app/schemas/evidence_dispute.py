@@ -160,11 +160,18 @@ class EvidenceCleanupOut(BaseModel):
 class RentalReviewCreateRequest(BaseModel):
     """Post-rental review submitted after rental reaches RETURNED."""
 
+    target_role: Literal["OWNER", "RENTER", "DELIVERY_PARTNER"] | None = None
+    delivery_job_id: UUID | None = None
     overall_rating: int = Field(ge=1, le=5)
     condition_rating: int | None = Field(default=None, ge=1, le=5)
     communication_rating: int | None = Field(default=None, ge=1, le=5)
     punctuality_rating: int | None = Field(default=None, ge=1, le=5)
-    comment: str = Field(min_length=3, max_length=2000)
+    accuracy_rating: int | None = Field(default=None, ge=1, le=5)
+    item_care_rating: int | None = Field(default=None, ge=1, le=5)
+    timeliness_rating: int | None = Field(default=None, ge=1, le=5)
+    professionalism_rating: int | None = Field(default=None, ge=1, le=5)
+    item_handling_rating: int | None = Field(default=None, ge=1, le=5)
+    comment: str = Field(default="", max_length=2000)
 
 
 class RentalReviewOut(BaseModel):
@@ -173,16 +180,23 @@ class RentalReviewOut(BaseModel):
     id: UUID
     rental_id: UUID
     rental_code: str
-    item_id: UUID
+    item_id: UUID | None = None
+    delivery_job_id: UUID | None = None
     reviewer_id: UUID
     reviewer_name: str
     reviewee_id: UUID
     reviewee_name: str
-    reviewer_role: Literal["OWNER", "RENTER"]
+    reviewer_role: Literal["OWNER", "RENTER", "DELIVERY_PARTNER"]
+    reviewee_role: Literal["OWNER", "RENTER", "DELIVERY_PARTNER"] = "OWNER"
     overall_rating: int
     condition_rating: int | None = None
     communication_rating: int | None = None
     punctuality_rating: int | None = None
+    accuracy_rating: int | None = None
+    item_care_rating: int | None = None
+    timeliness_rating: int | None = None
+    professionalism_rating: int | None = None
+    item_handling_rating: int | None = None
     comment: str
     moderation_status: ReviewModerationStatus
     created_at: datetime

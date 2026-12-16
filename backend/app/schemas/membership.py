@@ -116,6 +116,9 @@ class AdminUserOut(BaseModel):
     roles: list[UserRole]
     is_active: bool
     is_verified: bool
+    suspended_at: datetime | None = None
+    suspension_reason: str | None = None
+    admin_scope: str | None = None
     delivery_approval_status: DeliveryApprovalStatus | None = None
     delivery_partner_profile: DeliveryPartnerProfileOut | None = None
     created_at: datetime

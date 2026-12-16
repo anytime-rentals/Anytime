@@ -3,7 +3,9 @@ from app.database.session import (
     check_database_health,
     get_db,
     get_engine,
+    get_pool_metrics,
     get_session_factory,
+    reset_engine,
 )
 
 __all__ = [
@@ -13,5 +15,7 @@ __all__ = [
     "check_database_health",
     "get_db",
     "get_engine",
+    "get_pool_metrics",
     "get_session_factory",
+    "reset_engine",
 ]

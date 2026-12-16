@@ -106,6 +106,28 @@
   - `dispute_evidence`: unique `(dispute_id, evidence_id)` links to `PRE_HANDOVER`, `POST_RETURN`, or append-only dispute uploads
   - `dispute_events`: immutable audit trail of dispute transitions and assignments
 
+### Trust, Verification, Chat, Notifications & Security (Migration `20261216_0010`)
+- **`users` & `user_profiles` & `user_roles` & `auth_sessions` extensions:**
+  - `users`: `email_verified`, `phone_verified`, `failed_login_attempts`, `locked_until`, `suspended_at`, `suspension_reason`, `suspended_by_admin_id`, `deletion_requested_at`, `deletion_reason`
+  - `user_profiles`: `avatar_thumb_url`, `preferred_latitude`, `preferred_longitude`
+  - `user_roles`: `admin_scope` (`SUPER_ADMIN | TRUST_MODERATOR | OPERATIONS | SECURITY_AUDITOR`)
+  - `auth_sessions`: `revoked_reason`, `last_used_at`
+- **`rental_reviews` extension:**
+  - `delivery_job_id` (FK `delivery_jobs.id`), `reviewee_role` (`OWNER | RENTER | DELIVERY_PARTNER`), `accuracy_rating`, `item_care_rating`, `timeliness_rating`, `professionalism_rating`, `item_handling_rating`
+  - Composite index + unique constraint permitting one review per `(rental_id, reviewer_id, reviewee_role)`
+- **`user_verifications`**
+  - `id`, `user_id` (FK `users.id`), `verification_scope` (`EMAIL | PHONE | IDENTITY | DELIVERY_PARTNER`), `status` (`NOT_STARTED | PENDING | UNDER_REVIEW | APPROVED | REJECTED | RESUBMISSION_REQUIRED`), `document_type`, `document_object_key`, `document_mime_type`, `document_size_bytes`, `submitted_note`, `rejection_reason`, `reviewed_by_admin_id`, `reviewed_at`, `retention_expires_at`, `purged_at`
+- **`user_preferences`** & **`data_export_requests`**
+  - Per-category notification toggles, `show_read_receipts`, `quiet_mode_enabled`, plus sanitized personal export bundles with expiry
+- **`delivery_conversations`**, **`delivery_chat_messages`**, & **`delivery_chat_reports`**
+  - `delivery_conversations`: unique `delivery_job_id`, `rental_id`, `owner_id`, `renter_id`, `assigned_partner_id`, `status` (`ACTIVE | READ_ONLY | CLOSED`), `retention_until`, per-participant `*_last_read_at`, `blocked_user_ids_json`
+  - `delivery_chat_messages`: `conversation_id`, `sender_id`, `sender_role`, `message_type` (`TEXT | QUICK_REPLY | SYSTEM_NOTICE`), `body`, `is_quick_reply`, `delivered_at`, `deleted_at`
+  - `delivery_chat_reports`: `conversation_id`, `message_id`, `reported_by_user_id`, `reason`, `details`, `block_chat`, `status`, `reviewed_by_admin_id`, `resolution_notes`
+- **`notifications`**
+  - `id`, `user_id`, `category`, `title`, `body`, `entity_type`, `entity_id`, `dedupe_key` (unique per `(user_id, dedupe_key)`), `is_read`, `read_at`, `expires_at`
+- **`security_events`**
+  - `id`, `user_id`, `event_type`, `severity` (`INFO | WARN | HIGH | CRITICAL`), `ip_address` (masked on read), `user_agent`, `request_id`, `details_json`
+
 ---
 
 ## 2. Integrity & Indexing Rules

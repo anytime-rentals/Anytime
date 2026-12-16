@@ -218,12 +218,19 @@ async def ws_delivery_job_tracking(
 
     await websocket.accept()
     assert viewer_id is not None and viewer_role is not None
-    await tracking_ws_manager.register(
-        job_id=job_id,
-        websocket=websocket,
-        user_id=viewer_id,
-        role=viewer_role,
-    )
+    try:
+        await tracking_ws_manager.register(
+            job_id=job_id,
+            websocket=websocket,
+            user_id=viewer_id,
+            role=viewer_role,
+        )
+    except AnytimeError as exc:
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason=exc.message[:120],
+        )
+        return
     await websocket.send_json(
         {
             "type": "tracking_snapshot",

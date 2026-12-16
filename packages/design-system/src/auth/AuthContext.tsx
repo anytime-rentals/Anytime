@@ -61,15 +61,6 @@ export function AuthProvider({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const client = useMemo(
-    () =>
-      createApiClient({
-        baseUrl: apiBaseUrl,
-        getAuthToken: () => tokensRef.current?.accessToken ?? null,
-      }),
-    [apiBaseUrl],
-  );
-
   const applyTokens = useCallback(
     (next: StoredTokens | null) => {
       tokensRef.current = next;
@@ -80,6 +71,17 @@ export function AuthProvider({
       }
     },
     [storage],
+  );
+
+  const client = useMemo(
+    () =>
+      createApiClient({
+        baseUrl: apiBaseUrl,
+        getAuthToken: () => tokensRef.current?.accessToken ?? null,
+        getRefreshToken: () => tokensRef.current?.refreshToken ?? null,
+        onTokensRefreshed: (next) => applyTokens(next),
+      }),
+    [apiBaseUrl, applyTokens],
   );
 
   const hydrateSession = useCallback(async () => {

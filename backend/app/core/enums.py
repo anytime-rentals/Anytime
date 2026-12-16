@@ -326,3 +326,89 @@ class AvailabilityBlockReason(StrEnum):
 
     OWNER_BLOCK = "OWNER_BLOCK"
     CONFIRMED_RENTAL = "CONFIRMED_RENTAL"
+
+
+class VerificationScope(StrEnum):
+    """Scopes supported by identity and account verification."""
+
+    PHONE = "PHONE"
+    EMAIL = "EMAIL"
+    IDENTITY = "IDENTITY"
+    DELIVERY_PARTNER = "DELIVERY_PARTNER"
+
+
+class VerificationStatus(StrEnum):
+    """Lifecycle states for identity, partner, phone, and email verification."""
+
+    NOT_STARTED = "NOT_STARTED"
+    PENDING = "PENDING"
+    UNDER_REVIEW = "UNDER_REVIEW"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    RESUBMISSION_REQUIRED = "RESUBMISSION_REQUIRED"
+
+
+class AdminPermissionScope(StrEnum):
+    """Granular permission tiers for Admin dashboard access."""
+
+    OPERATIONS = "OPERATIONS"
+    TRUST_MODERATOR = "TRUST_MODERATOR"
+    SECURITY_AUDITOR = "SECURITY_AUDITOR"
+    SUPER_ADMIN = "SUPER_ADMIN"
+
+
+class ReviewSubjectRole(StrEnum):
+    """Target role evaluated in a rental or delivery review."""
+
+    OWNER = "OWNER"
+    RENTER = "RENTER"
+    DELIVERY_PARTNER = "DELIVERY_PARTNER"
+
+
+class DeliveryConversationStatus(StrEnum):
+    """Lifecycle states for delivery-job scoped chat threads."""
+
+    ACTIVE = "ACTIVE"
+    READ_ONLY = "READ_ONLY"
+    CLOSED = "CLOSED"
+
+
+class ChatMessageType(StrEnum):
+    """Supported message variants inside delivery job chat."""
+
+    TEXT = "TEXT"
+    QUICK_REPLY = "QUICK_REPLY"
+    SYSTEM = "SYSTEM"
+
+
+class ChatReportStatus(StrEnum):
+    """Moderation status for reported delivery chat messages."""
+
+    OPEN = "OPEN"
+    REVIEWED = "REVIEWED"
+    ACTION_TAKEN = "ACTION_TAKEN"
+    DISMISSED = "DISMISSED"
+
+
+class NotificationCategory(StrEnum):
+    """Unified platform notification categories."""
+
+    RENTAL_REQUEST = "RENTAL_REQUEST"
+    NEGOTIATION = "NEGOTIATION"
+    RENTAL_CONFIRMED = "RENTAL_CONFIRMED"
+    DELIVERY_ASSIGNMENT = "DELIVERY_ASSIGNMENT"
+    CHAT_MESSAGE = "CHAT_MESSAGE"
+    PICKUP_UPDATE = "PICKUP_UPDATE"
+    RETURN_UPDATE = "RETURN_UPDATE"
+    HANDOVER_COMPLETE = "HANDOVER_COMPLETE"
+    REVIEW_REQUEST = "REVIEW_REQUEST"
+    VERIFICATION_STATUS = "VERIFICATION_STATUS"
+    DISPUTE_UPDATE = "DISPUTE_UPDATE"
+
+
+class SecurityEventSeverity(StrEnum):
+    """Severity levels for security audit trail entries."""
+
+    INFO = "INFO"
+    WARN = "WARN"
+    CRITICAL = "CRITICAL"

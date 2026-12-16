@@ -28,7 +28,7 @@ from app.schemas import (
     ItemOwnerOut,
     ItemUpdateRequest,
 )
-from app.services.storage import StorageProviderProtocol
+from app.services.storage import StorageProviderProtocol, generate_image_thumbnail
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -531,7 +531,7 @@ def upload_listing_photo(
     storage: StorageProviderProtocol,
     api_v1_prefix: str = "/api/v1",
 ) -> ItemMediaUploadOut:
-    """Validate and upload an owner listing photo to private S3/MinIO storage."""
+    """Validate and upload an owner listing photo (+ JPEG thumbnail) to private MinIO/S3."""
     if not content or len(content) > 8 * 1024 * 1024:
         raise AnytimeError(
             code="INVALID_FILE_SIZE",
@@ -539,13 +539,25 @@ def upload_listing_photo(
             status_code=422,
         )
     ext, normalized_mime = _validate_image_magic_bytes(content, content_type)
-    object_key = f"items/catalog/{owner_id}/{uuid4()}{ext}"
+    file_uuid = uuid4()
+    object_key = f"items/catalog/{owner_id}/{file_uuid}{ext}"
     storage.ensure_private_bucket()
     storage.put_object_bytes(
         object_key=object_key,
         content=content,
         content_type=normalized_mime,
     )
+    # Generate optimized thumbnail variant when full Pillow-decodable image bytes are supplied.
+    try:
+        thumb_bytes = generate_image_thumbnail(content, max_size=(480, 480))
+        thumb_key = f"items/catalog/{owner_id}/{file_uuid}_thumb.jpg"
+        storage.put_object_bytes(
+            object_key=thumb_key,
+            content=thumb_bytes,
+            content_type="image/jpeg",
+        )
+    except Exception:
+        pass
     return ItemMediaUploadOut(
         object_key=object_key,
         media_url=f"{api_v1_prefix}/items/media-content/{object_key}",

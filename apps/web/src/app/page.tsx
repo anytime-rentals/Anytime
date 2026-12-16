@@ -23,6 +23,7 @@ import {
   MenuIcon,
   MessageSquareIcon,
   Modal,
+  NotificationBellMenu,
   PackageIcon,
   PlusIcon,
   SearchIcon,
@@ -44,6 +45,7 @@ import { MarketplaceHome } from "../components/MarketplaceHome";
 import { NegotiationsPanel } from "../components/NegotiationsPanel";
 import { OwnerListingsPanel } from "../components/OwnerListingsPanel";
 import { RentalsPanel } from "../components/RentalsPanel";
+import { UnifiedProfilePanel } from "../components/UnifiedProfilePanel";
 import {
   loadPreferredLocation,
   savePreferredLocation,
@@ -75,7 +77,7 @@ export default function WebWorkspacePage() {
 
 function MarketplaceShell() {
   const searchParams = useSearchParams();
-  const { user, client, updateProfile, switchRole, logout } = useAuth();
+  const { user, client, switchRole, logout } = useAuth();
 
   const [tab, setTab] = useState<WebTab>("HOME");
   const [focusedRentalId, setFocusedRentalId] = useState<string | null>(null);
@@ -96,13 +98,6 @@ function MarketplaceShell() {
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [discoveryCategoryId, setDiscoveryCategoryId] = useState("");
   const [discoverySubcategoryId, setDiscoverySubcategoryId] = useState("");
-
-  const [fullName, setFullName] = useState("");
-  const [city, setCity] = useState("");
-  const [neighborhood, setNeighborhood] = useState("");
-  const [bio, setBio] = useState("");
-  const [profileNotice, setProfileNotice] = useState<string | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
 
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
@@ -227,15 +222,6 @@ function MarketplaceShell() {
     void loadHomeData();
   }, [loadHomeData]);
 
-  // Sync profile fields when logged in
-  useEffect(() => {
-    if (!user) return;
-    setFullName(user.profile.full_name);
-    setCity(user.profile.city ?? "");
-    setNeighborhood(user.profile.neighborhood ?? "");
-    setBio(user.profile.bio ?? "");
-  }, [user]);
-
   const loadMembershipData = useCallback(async () => {
     if (!user) return;
     setLoadingMemberships(true);
@@ -299,25 +285,6 @@ function MarketplaceShell() {
       return;
     }
     navigateTab(targetTab);
-  }
-
-  async function handleSaveProfile(e: FormEvent) {
-    e.preventDefault();
-    setProfileNotice(null);
-    setProfileError(null);
-    try {
-      await updateProfile({
-        full_name: fullName,
-        city: city || undefined,
-        neighborhood: neighborhood || undefined,
-        bio: bio || undefined,
-      });
-      setProfileNotice("Shared account profile updated across Owner & Renter.");
-    } catch (err) {
-      setProfileError(
-        err instanceof Error ? err.message : "Could not save profile.",
-      );
-    }
   }
 
   async function handleSubscribe(planId: string) {
@@ -455,6 +422,19 @@ function MarketplaceShell() {
 
             {user ? (
               <div className="flex items-center gap-1.5">
+                <NotificationBellMenu
+                  client={client}
+                  onOpenPreferences={() => navigateTab("PROFILE")}
+                  onNavigate={(entityType) => {
+                    if (entityType === "rental" || entityType === "delivery_job") {
+                      navigateTab("RENTALS");
+                    } else if (entityType === "negotiation") {
+                      navigateTab("NEGOTIATIONS");
+                    } else if (entityType === "user_verification") {
+                      navigateTab("PROFILE");
+                    }
+                  }}
+                />
                 {user.roles.includes("OWNER") &&
                   user.roles.includes("RENTER") && (
                     <Button
@@ -716,83 +696,7 @@ function MarketplaceShell() {
           )
         )}
 
-        {tab === "PROFILE" && user && (
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <Card
-                title="Unified Account Profile"
-                subtitle="One identity backs both your Owner and Renter roles"
-              >
-                {profileNotice && (
-                  <Alert tone="success" className="mb-4">
-                    {profileNotice}
-                  </Alert>
-                )}
-                {profileError && (
-                  <Alert tone="error" className="mb-4">
-                    {profileError}
-                  </Alert>
-                )}
-                <form onSubmit={handleSaveProfile} className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Input
-                      label="Full Name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label="Primary City"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      placeholder="Your city"
-                    />
-                    <Input
-                      label="Neighborhood"
-                      value={neighborhood}
-                      onChange={(e) => setNeighborhood(e.target.value)}
-                      placeholder="Area / locality"
-                    />
-                    <Input
-                      label="Bio"
-                      value={bio}
-                      onChange={(e) => setBio(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <Button type="submit" variant="primary">
-                      Save Unified Profile
-                    </Button>
-                  </div>
-                </form>
-              </Card>
-            </div>
-
-            <div className="space-y-4">
-              <StatCard
-                label="Account Roles"
-                value={user.roles.join(" + ")}
-                hint={`Active view: ${user.active_role}`}
-                tone="primary"
-                icon={<UserIcon size={18} />}
-              />
-              <Card title="Trust & Privacy">
-                <div className="space-y-2.5 text-xs text-[#737373]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#242424]">Email Status</span>
-                    <Badge tone={user.is_verified ? "success" : "neutral"}>
-                      {user.is_verified ? "Verified" : "Unverified"}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#242424]">Marketplace Rule</span>
-                    <Badge tone="accent">Rental Only</Badge>
-                  </div>
-                </div>
-              </Card>
-            </div>
-          </div>
-        )}
+        {tab === "PROFILE" && user && <UnifiedProfilePanel />}
 
         {tab === "MEMBERSHIPS" && user && (
           <div className="space-y-6">

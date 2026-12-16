@@ -32,7 +32,7 @@ from app.models import (
     RentalEvidence,
     RentalEvidenceCheckpoint,
 )
-from app.services.storage import StorageProviderProtocol
+from app.services.storage import StorageProviderProtocol, validate_media_magic_bytes
 
 _EXTENSION_BY_MIME: dict[str, str] = {
     "image/jpeg": ".jpg",
@@ -676,6 +676,17 @@ def confirm_evidence_upload(
             message="Uploaded object exceeded maximum permitted file size.",
             status_code=400,
         )
+
+    obj = storage.get_object_bytes(object_key=ev.object_key)
+    if obj is not None:
+        raw_bytes, _ = obj
+        try:
+            validate_media_magic_bytes(raw_bytes[:2048], mime_type=ev.mime_type)
+        except AnytimeError:
+            storage.delete_object(object_key=ev.object_key)
+            ev.upload_status = EvidenceUploadStatus.FAILED.value
+            db.commit()
+            raise
 
     ev.file_size_bytes = stat.content_length
     ev.upload_status = EvidenceUploadStatus.UPLOADED.value

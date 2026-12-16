@@ -15,6 +15,7 @@ from app.schemas import (
     UserProfileUpdateRequest,
     UserSummaryOut,
 )
+from app.services.redis_service import cache_delete
 
 
 def serialize_user_summary(user: User) -> UserSummaryOut:
@@ -36,6 +37,16 @@ def serialize_user_summary(user: User) -> UserSummaryOut:
         city=profile_obj.city if profile_obj else None,
         neighborhood=profile_obj.neighborhood if profile_obj else None,
         avatar_url=profile_obj.avatar_url if profile_obj else None,
+        avatar_thumb_url=profile_obj.avatar_thumb_url if profile_obj else None,
+        preferred_city=profile_obj.preferred_city if profile_obj else None,
+        preferred_lat=profile_obj.preferred_lat if profile_obj else None,
+        preferred_lng=profile_obj.preferred_lng if profile_obj else None,
+        show_neighborhood_publicly=(
+            profile_obj.show_neighborhood_publicly if profile_obj else True
+        ),
+        allow_public_reviews=(
+            profile_obj.allow_public_reviews if profile_obj else True
+        ),
     )
 
     partner_out: DeliveryPartnerProfileOut | None = None
@@ -60,7 +71,10 @@ def serialize_user_summary(user: User) -> UserSummaryOut:
         active_role=active_role,
         roles=granted_roles,
         is_verified=user.is_verified,
+        email_verified=user.email_verified,
+        phone_verified=user.phone_verified,
         is_active=user.is_active,
+        suspended_at=user.suspended_at,
         created_at=ensure_utc(user.created_at),
         profile=profile_out,
         delivery_partner_profile=partner_out,
@@ -85,15 +99,30 @@ def update_current_user_profile(
                 status_code=409,
             )
         user.phone = payload.phone
+        user.phone_verified = False
 
     if user.profile is not None:
-        for field in ("full_name", "display_name", "bio", "city", "neighborhood", "avatar_url"):
+        for field in (
+            "full_name",
+            "display_name",
+            "bio",
+            "city",
+            "neighborhood",
+            "avatar_url",
+            "avatar_thumb_url",
+            "preferred_city",
+            "preferred_lat",
+            "preferred_lng",
+            "show_neighborhood_publicly",
+            "allow_public_reviews",
+        ):
             value = getattr(payload, field)
             if value is not None:
                 setattr(user.profile, field, value)
 
     db.commit()
     db.refresh(user)
+    cache_delete(f"public_profile:{user.id}")
     return serialize_user_summary(user)
 
 

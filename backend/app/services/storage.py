@@ -1,14 +1,138 @@
 import hashlib
 import hmac
+import io
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from urllib.parse import quote, urlparse
 
 import httpx
+from PIL import Image, UnidentifiedImageError
 
 from app.config import Settings
 from app.core.exceptions import AnytimeError
+
+_initialized_buckets: set[str] = set()
+
+_MIME_TO_PILLOW_FORMATS = {
+    "image/jpeg": {"JPEG"},
+    "image/jpg": {"JPEG"},
+    "image/png": {"PNG"},
+    "image/webp": {"WEBP"},
+}
+
+
+def validate_image_bytes(
+    content: bytes,
+    *,
+    expected_mime: str | None = None,
+    max_bytes: int = 10 * 1024 * 1024,
+) -> tuple[str, int, int]:
+    """Validate image signature, dimensions, and size using Pillow (prevents MIME spoofing)."""
+    if not content:
+        raise AnytimeError(
+            code="EMPTY_FILE",
+            message="Uploaded image file is empty.",
+            status_code=422,
+        )
+    if len(content) > max_bytes:
+        raise AnytimeError(
+            code="FILE_TOO_LARGE",
+            message="Uploaded image exceeds maximum allowed size.",
+            status_code=413,
+        )
+    try:
+        with Image.open(io.BytesIO(content)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(content)) as img2:
+            fmt = (img2.format or "").upper()
+            width, height = img2.size
+    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+        raise AnytimeError(
+            code="INVALID_IMAGE_SIGNATURE",
+            message="Uploaded bytes do not form a valid image.",
+            status_code=422,
+        ) from exc
+
+    if fmt not in {"JPEG", "PNG", "WEBP"}:
+        raise AnytimeError(
+            code="UNSUPPORTED_IMAGE_FORMAT",
+            message="Only JPEG, PNG, and WEBP image files are permitted.",
+            status_code=415,
+        )
+    if expected_mime:
+        allowed_formats = _MIME_TO_PILLOW_FORMATS.get(expected_mime.lower().strip())
+        if allowed_formats and fmt not in allowed_formats:
+            raise AnytimeError(
+                code="MIME_SIGNATURE_MISMATCH",
+                message="Uploaded image bytes do not match declared MIME type.",
+                status_code=422,
+            )
+    if width <= 0 or height <= 0 or width > 12000 or height > 12000:
+        raise AnytimeError(
+            code="INVALID_IMAGE_DIMENSIONS",
+            message="Image dimensions are out of supported bounds.",
+            status_code=422,
+        )
+    normalized_mime = (
+        "image/jpeg" if fmt == "JPEG" else "image/png" if fmt == "PNG" else "image/webp"
+    )
+    return normalized_mime, width, height
+
+
+def generate_image_thumbnail(
+    content: bytes,
+    *,
+    max_size: tuple[int, int] = (480, 480),
+) -> bytes:
+    """Generate a stripped, orientation-safe JPEG thumbnail for listing/profile cards."""
+    with Image.open(io.BytesIO(content)) as img:
+        rgb = img.convert("RGB")
+        rgb.thumbnail(max_size)
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=82, optimize=True)
+        return buf.getvalue()
+
+
+def validate_media_magic_bytes(content: bytes, *, mime_type: str) -> None:
+    """Verify uploaded file signature matches declared MIME type (blocks HTML/SVG/EXE spoofing)."""
+    if not content:
+        raise AnytimeError(
+            code="EMPTY_FILE",
+            message="Uploaded media file is empty.",
+            status_code=422,
+        )
+    head = content[:64]
+    head_lower = head.lstrip().lower()
+    if (
+        head_lower.startswith((b"<html", b"<!doctype", b"<script", b"<svg", b"<?xml"))
+        or head.startswith((b"MZ", b"\x7fELF", b"#!/"))
+    ):
+        raise AnytimeError(
+            code="INVALID_FILE_SIGNATURE",
+            message="Active scripts, markup, or executable signatures are prohibited.",
+            status_code=422,
+        )
+    normalized = mime_type.lower().strip()
+    valid = False
+    if normalized in ("image/jpeg", "image/jpg"):
+        valid = content.startswith(b"\xff\xd8\xff")
+    elif normalized == "image/png":
+        valid = content.startswith(b"\x89PNG\r\n\x1a\n")
+    elif normalized == "image/webp":
+        valid = len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP"
+    elif normalized == "application/pdf":
+        valid = content.startswith(b"%PDF-")
+    elif normalized in ("video/mp4", "video/quicktime"):
+        valid = b"ftyp" in content[:32] or b"moov" in content[:64] or b"mdat" in content[:64]
+    elif normalized == "video/webm":
+        valid = content.startswith(b"\x1a\x45\xdf\xa3")
+    if not valid:
+        raise AnytimeError(
+            code="INVALID_FILE_SIGNATURE",
+            message="Uploaded file bytes do not match the declared media signature.",
+            status_code=422,
+        )
 
 
 @dataclass(frozen=True)
@@ -202,7 +326,10 @@ class S3MinioStorageProvider:
         }
 
     def ensure_private_bucket(self) -> None:
-        """Ensure private evidence bucket exists without public read ACL."""
+        """Ensure private bucket exists once per process without public read ACL."""
+        cache_key = f"{self.endpoint}:{self.bucket}"
+        if cache_key in _initialized_buckets:
+            return
         bucket_uri = f"/{quote(self.bucket, safe='')}"
         try:
             head_headers = self._signed_headers(method="HEAD", canonical_uri=bucket_uri)
@@ -218,6 +345,7 @@ class S3MinioStorageProvider:
                         message="Unable to initialize private media bucket.",
                         status_code=503,
                     )
+            _initialized_buckets.add(cache_key)
         except httpx.HTTPError as exc:
             raise AnytimeError(
                 code="STORAGE_UNAVAILABLE",

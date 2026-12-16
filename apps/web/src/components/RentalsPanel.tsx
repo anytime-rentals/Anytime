@@ -8,6 +8,7 @@ import {
   CalendarIcon,
   Card,
   CardSkeletonGrid,
+  DeliveryChatPanel,
   EmptyState,
   HandoverVerificationCard,
   Input,
@@ -661,6 +662,16 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
                           tileUrl={mapConfig?.map_tile_url}
                           attribution={mapConfig?.map_attribution}
                         />
+                        {user ? (
+                          <div className="mt-3">
+                            <DeliveryChatPanel
+                              client={client}
+                              jobId={job.id}
+                              currentUserId={user.id}
+                              title={`${job.leg_type} Delivery Chat (${job.job_code})`}
+                            />
+                          </div>
+                        ) : null}
                         {isSender && job.status === "PARTNER_TO_PICKUP" && (
                           <div className="mt-3">
                             <HandoverVerificationCard
@@ -891,6 +902,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
 
               <EvidenceDisputesPanel
                 rental={selected}
+                deliveryJobs={deliveryJobs}
                 onRentalUpdated={() => void loadRentals()}
               />
             </div>

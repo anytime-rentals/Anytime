@@ -17,6 +17,7 @@ from app.core.enums import (
     FulfillmentMode,
     HandoverType,
     HandoverVerificationStatus,
+    NotificationCategory,
     RentalEventType,
     RentalStatus,
 )
@@ -32,6 +33,7 @@ from app.models import (
 )
 from app.modules.delivery.eligibility_service import assert_partner_eligible
 from app.modules.delivery.job_service import _load_job_with_relations, serialize_job
+from app.modules.notifications.service import create_notification
 from app.modules.rentals.rental_service import (
     load_rental_for_participant,
     serialize_rental,
@@ -953,6 +955,35 @@ def verify_handover_code(
             lock_renter=True,
             defer_role=EvidencePartyRole.OWNER,
         )
+
+    for uid in (rental.owner_id, rental.renter_id):
+        create_notification(
+            db,
+            user_id=uid,
+            category=NotificationCategory.HANDOVER_COMPLETE,
+            title=f"Handover Verified ({rental.rental_code})",
+            body=(
+                f"{payload.handover_type.value.replace('_', ' ').title()} "
+                f"verified for {rental.rental_code}."
+            ),
+            entity_type="rental",
+            entity_id=str(rental.id),
+            dedupe_key=f"hnd_ok:{record.id}:{uid}",
+        )
+        if rental.status == RentalStatus.RETURNED.value:
+            create_notification(
+                db,
+                user_id=uid,
+                category=NotificationCategory.REVIEW_REQUEST,
+                title=f"Leave a Review ({rental.rental_code})",
+                body=(
+                    f"Rental {rental.rental_code} is returned. "
+                    "Share verified feedback for your counterparty."
+                ),
+                entity_type="rental",
+                entity_id=str(rental.id),
+                dedupe_key=f"rev_req:{rental.id}:{uid}",
+            )
 
     db.commit()
 

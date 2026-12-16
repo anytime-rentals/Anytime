@@ -29,6 +29,7 @@ from app.modules.evidence_disputes.evidence_service import (
 from app.modules.evidence_disputes.review_service import (
     create_rental_review,
     list_public_reviews_for_item,
+    list_public_reviews_for_user,
     list_reviews_for_rental,
     report_review,
 )
@@ -352,6 +353,19 @@ def get_public_item_reviews(
     return [
         RentalReviewOut.model_validate(r)
         for r in list_public_reviews_for_item(db, item_id=item_id)
+    ]
+
+
+@reviews_router.get("/users/{user_id}", response_model=list[RentalReviewOut])
+def get_public_user_reviews(
+    user_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    subject_role: str | None = Query(default=None),
+) -> list[RentalReviewOut]:
+    """List published reviews received by a user without exposing private dispute details."""
+    return [
+        RentalReviewOut.model_validate(r)
+        for r in list_public_reviews_for_user(db, user_id=user_id, subject_role=subject_role)
     ]
 
 

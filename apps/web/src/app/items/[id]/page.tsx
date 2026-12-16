@@ -387,9 +387,12 @@ export default function ProductDetailPage() {
                         ? `${item.neighborhood}, ${item.city}`
                         : item.city}{" "}
                       • Listed by{" "}
-                      <strong className="text-[#242424]">
+                      <Link
+                        href={`/users/${item.owner.id}`}
+                        className="font-bold text-[#242424] underline decoration-[#F5C542] underline-offset-2 hover:text-[#946400]"
+                      >
                         {item.owner.full_name}
-                      </strong>
+                      </Link>
                     </span>
                   </p>
 

@@ -32,6 +32,16 @@ from app.models.rental import (
     RentalNegotiation,
     RentalPass,
 )
+from app.models.trust_comms import (
+    DataExportRequest,
+    DeliveryChatMessage,
+    DeliveryChatReport,
+    DeliveryConversation,
+    Notification,
+    SecurityEvent,
+    UserPreference,
+    UserVerification,
+)
 from app.models.user import (
     DeliveryPartnerProfile,
     User,
@@ -45,7 +55,11 @@ __all__ = [
     "AuthSession",
     "Base",
     "Category",
+    "DataExportRequest",
+    "DeliveryChatMessage",
+    "DeliveryChatReport",
     "DeliveryComplaint",
+    "DeliveryConversation",
     "DeliveryJob",
     "DeliveryJobEvent",
     "DeliveryPartnerProfile",
@@ -61,6 +75,7 @@ __all__ = [
     "MembershipPlan",
     "NegotiationMessage",
     "NegotiationOffer",
+    "Notification",
     "PasswordResetToken",
     "Rental",
     "RentalDispute",
@@ -71,8 +86,11 @@ __all__ = [
     "RentalPass",
     "RentalReview",
     "ReviewReport",
+    "SecurityEvent",
     "User",
     "UserMembership",
+    "UserPreference",
     "UserProfile",
     "UserRoleAssignment",
+    "UserVerification",
 ]

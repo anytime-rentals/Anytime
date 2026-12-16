@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.core.deps import ensure_utc
-from app.core.enums import FulfillmentMode, NegotiationStatus, OfferStatus
+from app.core.enums import (
+    FulfillmentMode,
+    NegotiationStatus,
+    NotificationCategory,
+    OfferStatus,
+)
 from app.core.exceptions import AnytimeError
 from app.models import (
     Item,
@@ -18,6 +23,7 @@ from app.models import (
     User,
 )
 from app.modules.delivery.pricing_service import calculate_delivery_quote
+from app.modules.notifications.service import create_notification
 from app.modules.rentals.rental_service import (
     create_confirmed_rental_in_tx,
     load_rental_for_participant,
@@ -312,6 +318,16 @@ def create_rental_request(
             )
         )
 
+    create_notification(
+        db,
+        user_id=item.owner_id,
+        category=NotificationCategory.RENTAL_REQUEST,
+        title="New Rental Request",
+        body=f"You received a rental request for {item.title}.",
+        entity_type="negotiation",
+        entity_id=str(negotiation.id),
+        dedupe_key=f"neg_req:{negotiation.id}",
+    )
     db.commit()
     return serialize_negotiation(
         _load_negotiation_for_participant(
@@ -408,6 +424,16 @@ def add_negotiation_message(
         message_text=message_text.strip(),
     )
     db.add(msg)
+    counterparty_id = neg.renter_id if user_id == neg.owner_id else neg.owner_id
+    create_notification(
+        db,
+        user_id=counterparty_id,
+        category=NotificationCategory.NEGOTIATION,
+        title="New Negotiation Message",
+        body="A counterparty sent a new message in your rental negotiation.",
+        entity_type="negotiation",
+        entity_id=str(neg.id),
+    )
     db.commit()
     db.refresh(msg)
     return NegotiationMessageOut(
@@ -556,6 +582,20 @@ def submit_counter_offer(
             )
         )
 
+    counterparty_id = neg.renter_id if user_id == neg.owner_id else neg.owner_id
+    create_notification(
+        db,
+        user_id=counterparty_id,
+        category=NotificationCategory.NEGOTIATION,
+        title="Counter-Offer Received",
+        body=(
+            f"Offer #{new_offer.offer_number} submitted for "
+            f"{neg.item.title if neg.item else 'rental item'}."
+        ),
+        entity_type="negotiation",
+        entity_id=str(neg.id),
+        dedupe_key=f"neg_offer:{new_offer.id}",
+    )
     db.commit()
     return serialize_negotiation(
         _load_negotiation_for_participant(db, negotiation_id=neg.id, user_id=user_id)
@@ -604,6 +644,17 @@ def reject_negotiation(
                 message_text=f"[Rejected] {reason.strip()}",
             )
         )
+    counterparty_id = neg.renter_id if user_id == neg.owner_id else neg.owner_id
+    create_notification(
+        db,
+        user_id=counterparty_id,
+        category=NotificationCategory.NEGOTIATION,
+        title="Negotiation Declined",
+        body=f"Negotiation on {neg.item.title if neg.item else 'rental item'} was declined.",
+        entity_type="negotiation",
+        entity_id=str(neg.id),
+        dedupe_key=f"neg_rej:{neg.id}",
+    )
     db.commit()
     return serialize_negotiation(
         _load_negotiation_for_participant(db, negotiation_id=neg.id, user_id=user_id)
@@ -633,6 +684,17 @@ def cancel_negotiation(
         if offer.status == OfferStatus.PENDING.value:
             offer.status = OfferStatus.EXPIRED.value
     neg.status = NegotiationStatus.CANCELLED.value
+    counterparty_id = neg.renter_id if user_id == neg.owner_id else neg.owner_id
+    create_notification(
+        db,
+        user_id=counterparty_id,
+        category=NotificationCategory.NEGOTIATION,
+        title="Rental Request Cancelled",
+        body=f"Negotiation on {neg.item.title if neg.item else 'rental item'} was cancelled.",
+        entity_type="negotiation",
+        entity_id=str(neg.id),
+        dedupe_key=f"neg_can:{neg.id}",
+    )
     db.commit()
     return serialize_negotiation(
         _load_negotiation_for_participant(db, negotiation_id=neg.id, user_id=user_id)
@@ -736,6 +798,18 @@ def accept_and_confirm_negotiation(
     neg.status = NegotiationStatus.ACCEPTED.value
     neg.accepted_at = now
     neg.confirmed_rental_id = rental.id
+
+    for uid in (rental.owner_id, rental.renter_id):
+        create_notification(
+            db,
+            user_id=uid,
+            category=NotificationCategory.RENTAL_CONFIRMED,
+            title=f"Rental Confirmed ({rental.rental_code})",
+            body=f"Rental {rental.rental_code} is confirmed with a Digital Rental Pass.",
+            entity_type="rental",
+            entity_id=str(rental.id),
+            dedupe_key=f"rnt_conf:{rental.id}:{uid}",
+        )
 
     db.commit()
     loaded_rental = load_rental_for_participant(

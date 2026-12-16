@@ -19,6 +19,7 @@ import {
 } from "@anytime/design-system";
 import type {
   ConditionStage,
+  DeliveryJob,
   Dispute,
   DisputeCategory,
   EvidenceMissingReason,
@@ -27,10 +28,12 @@ import type {
   RentalEvidence,
   RentalEvidenceCheckpoint,
   RentalReview,
+  ReviewSubjectRole,
 } from "@anytime/shared-types";
 
 export interface EvidenceDisputesPanelProps {
   rental: RentalAgreement;
+  deliveryJobs?: DeliveryJob[];
   onRentalUpdated?: () => void;
 }
 
@@ -48,6 +51,7 @@ const DISPUTE_CATEGORIES: Array<{ value: DisputeCategory; label: string }> = [
 
 export function EvidenceDisputesPanel({
   rental,
+  deliveryJobs = [],
   onRentalUpdated,
 }: EvidenceDisputesPanelProps) {
   const { user, client } = useAuth();
@@ -74,10 +78,17 @@ export function EvidenceDisputesPanel({
     useState<EvidenceMissingReason>("PARTY_REFUSED");
   const [exceptionNotes, setExceptionNotes] = useState("");
 
+  const assignedJob = deliveryJobs.find((j) => Boolean(j.assigned_partner));
+  const [reviewTargetRole, setReviewTargetRole] = useState<ReviewSubjectRole>(
+    rental.owner_id === user?.id ? "RENTER" : "OWNER",
+  );
   const [overallRating, setOverallRating] = useState("5");
   const [conditionRating, setConditionRating] = useState("5");
   const [communicationRating, setCommunicationRating] = useState("5");
   const [punctualityRating, setPunctualityRating] = useState("5");
+  const [timelinessRating, setTimelinessRating] = useState("5");
+  const [professionalismRating, setProfessionalismRating] = useState("5");
+  const [itemHandlingRating, setItemHandlingRating] = useState("5");
   const [reviewComment, setReviewComment] = useState("");
   const [reportReasonInputs, setReportReasonInputs] = useState<
     Record<string, string>
@@ -136,10 +147,21 @@ export function EvidenceDisputesPanel({
   if (!user) return null;
 
   const isOwner = rental.owner_id === user.id;
-  const myReviewExists = reviews.some((r) => r.reviewer_id === user.id);
-  const canReview =
+  const counterpartyRole: ReviewSubjectRole = isOwner ? "RENTER" : "OWNER";
+  const myCounterpartyReviewExists = reviews.some(
+    (r) => r.reviewer_id === user.id && r.reviewee_role !== "DELIVERY_PARTNER",
+  );
+  const myPartnerReviewExists = reviews.some(
+    (r) => r.reviewer_id === user.id && r.reviewee_role === "DELIVERY_PARTNER",
+  );
+  const canReviewCounterparty =
     (rental.status === "RETURNED" || rental.status === "COMPLETED") &&
-    !myReviewExists;
+    !myCounterpartyReviewExists;
+  const canReviewPartner =
+    (rental.status === "RETURNED" || rental.status === "COMPLETED") &&
+    Boolean(assignedJob) &&
+    !myPartnerReviewExists;
+  const canReview = canReviewCounterparty || canReviewPartner;
 
   const allUploadedEvidence = checkpoints.flatMap((cp) =>
     cp.evidence_items.filter((ev) => ev.upload_status === "UPLOADED"),
@@ -280,13 +302,32 @@ export function EvidenceDisputesPanel({
     setActing(true);
     setError(null);
     try {
-      await client.createRentalReview(rental.id, {
-        overall_rating: Number(overallRating),
-        condition_rating: Number(conditionRating),
-        communication_rating: Number(communicationRating),
-        punctuality_rating: Number(punctualityRating),
-        comment: reviewComment.trim(),
-      });
+      const target =
+        (!canReviewCounterparty && canReviewPartner) ||
+        (reviewTargetRole === "DELIVERY_PARTNER" && canReviewPartner)
+          ? "DELIVERY_PARTNER"
+          : counterpartyRole;
+      await client.createRentalReview(
+        rental.id,
+        target === "DELIVERY_PARTNER" && assignedJob
+          ? {
+              target_role: "DELIVERY_PARTNER",
+              delivery_job_id: assignedJob.id,
+              overall_rating: Number(overallRating),
+              timeliness_rating: Number(timelinessRating),
+              professionalism_rating: Number(professionalismRating),
+              item_handling_rating: Number(itemHandlingRating),
+              comment: reviewComment.trim(),
+            }
+          : {
+              target_role: counterpartyRole,
+              overall_rating: Number(overallRating),
+              condition_rating: Number(conditionRating),
+              communication_rating: Number(communicationRating),
+              punctuality_rating: Number(punctualityRating),
+              comment: reviewComment.trim(),
+            },
+      );
       setReviewComment("");
       setNotice("Post-rental review submitted.");
       await loadAll();
@@ -716,9 +757,33 @@ export function EvidenceDisputesPanel({
               onSubmit={handleSubmitReview}
               className="space-y-4 rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4"
             >
+              {canReviewCounterparty && canReviewPartner && (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={reviewTargetRole !== "DELIVERY_PARTNER" ? "primary" : "outline"}
+                    onClick={() => setReviewTargetRole(counterpartyRole)}
+                  >
+                    Review {counterpartyRole}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={reviewTargetRole === "DELIVERY_PARTNER" ? "primary" : "outline"}
+                    onClick={() => setReviewTargetRole("DELIVERY_PARTNER")}
+                  >
+                    Review Delivery Partner ({assignedJob?.assigned_partner?.display_name})
+                  </Button>
+                </div>
+              )}
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#242424]">
-                  Overall Rating
+                  Overall Rating (
+                  {reviewTargetRole === "DELIVERY_PARTNER" && canReviewPartner
+                    ? "Delivery Partner"
+                    : counterpartyRole}
+                  )
                 </p>
                 <div className="mt-1.5 flex items-center gap-1.5">
                   {[1, 2, 3, 4, 5].map((score) => (
@@ -737,32 +802,61 @@ export function EvidenceDisputesPanel({
                   ))}
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Input
-                  label="Condition (1-5)"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={conditionRating}
-                  onChange={(e) => setConditionRating(e.target.value)}
-                />
-                <Input
-                  label="Communication (1-5)"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={communicationRating}
-                  onChange={(e) => setCommunicationRating(e.target.value)}
-                />
-                <Input
-                  label="Punctuality (1-5)"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={punctualityRating}
-                  onChange={(e) => setPunctualityRating(e.target.value)}
-                />
-              </div>
+              {reviewTargetRole === "DELIVERY_PARTNER" && canReviewPartner ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Input
+                    label="Timeliness (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={timelinessRating}
+                    onChange={(e) => setTimelinessRating(e.target.value)}
+                  />
+                  <Input
+                    label="Professionalism (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={professionalismRating}
+                    onChange={(e) => setProfessionalismRating(e.target.value)}
+                  />
+                  <Input
+                    label="Item Handling (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={itemHandlingRating}
+                    onChange={(e) => setItemHandlingRating(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Input
+                    label="Condition (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={conditionRating}
+                    onChange={(e) => setConditionRating(e.target.value)}
+                  />
+                  <Input
+                    label="Communication (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={communicationRating}
+                    onChange={(e) => setCommunicationRating(e.target.value)}
+                  />
+                  <Input
+                    label="Punctuality (1-5)"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={punctualityRating}
+                    onChange={(e) => setPunctualityRating(e.target.value)}
+                  />
+                </div>
+              )}
               <Input
                 label="Written Feedback"
                 value={reviewComment}
@@ -791,7 +885,7 @@ export function EvidenceDisputesPanel({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#242424]">
-                      {rev.reviewer_name} ({rev.reviewer_role}) •{" "}
+                      {rev.reviewer_name} ({rev.reviewer_role} → {rev.reviewee_role}) •{" "}
                       <span className="text-[#D99B00]">
                         {rev.overall_rating}/5 ★
                       </span>

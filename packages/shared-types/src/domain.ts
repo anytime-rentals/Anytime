@@ -188,6 +188,45 @@ export type MembershipPlanTier = "FREE" | "BASIC" | "PLUS" | "PRO";
 
 export type SubscriptionStatus = "ACTIVE" | "CANCELLED" | "EXPIRED";
 
+export type VerificationScope = "EMAIL" | "PHONE" | "IDENTITY" | "DELIVERY_PARTNER";
+
+export type VerificationStatus =
+  | "NOT_STARTED"
+  | "PENDING"
+  | "UNDER_REVIEW"
+  | "APPROVED"
+  | "REJECTED"
+  | "RESUBMISSION_REQUIRED";
+
+export type AdminPermissionScope =
+  | "SUPER_ADMIN"
+  | "TRUST_MODERATOR"
+  | "OPERATIONS"
+  | "SECURITY_AUDITOR";
+
+export type ReviewSubjectRole = "OWNER" | "RENTER" | "DELIVERY_PARTNER";
+
+export type DeliveryConversationStatus = "ACTIVE" | "READ_ONLY" | "CLOSED";
+
+export type ChatMessageType = "TEXT" | "QUICK_REPLY" | "SYSTEM_NOTICE";
+
+export type ChatReportStatus = "OPEN" | "REVIEWED" | "ACTION_TAKEN" | "DISMISSED";
+
+export type NotificationCategory =
+  | "RENTAL_REQUEST"
+  | "NEGOTIATION"
+  | "RENTAL_CONFIRMED"
+  | "DELIVERY_ASSIGNMENT"
+  | "CHAT_MESSAGE"
+  | "DELIVERY_PROGRESS"
+  | "HANDOVER_COMPLETE"
+  | "REVIEW_REQUEST"
+  | "VERIFICATION_STATUS"
+  | "DISPUTE_ALERT"
+  | "SECURITY_ALERT";
+
+export type SecurityEventSeverity = "INFO" | "WARN" | "HIGH" | "CRITICAL";
+
 export interface UserProfile {
   full_name: string;
   display_name?: string | null;
@@ -195,6 +234,9 @@ export interface UserProfile {
   city?: string | null;
   neighborhood?: string | null;
   avatar_url?: string | null;
+  avatar_thumb_url?: string | null;
+  preferred_latitude?: number | null;
+  preferred_longitude?: number | null;
 }
 
 export interface DeliveryPartnerProfile {
@@ -215,8 +257,13 @@ export interface UserSummary {
   phone?: string | null;
   active_role: UserRole;
   roles: UserRole[];
+  admin_scope?: AdminPermissionScope | null;
   is_verified: boolean;
+  email_verified?: boolean;
+  phone_verified?: boolean;
   is_active: boolean;
+  suspended_at?: string | null;
+  deletion_requested_at?: string | null;
   created_at: string;
   profile: UserProfile;
   delivery_partner_profile?: DeliveryPartnerProfile | null;
@@ -262,6 +309,8 @@ export interface UpdateProfileRequest {
   city?: string;
   neighborhood?: string;
   phone?: string;
+  preferred_latitude?: number | null;
+  preferred_longitude?: number | null;
 }
 
 export interface UpdateDeliveryPartnerProfileRequest {
@@ -949,19 +998,282 @@ export interface RentalReview {
   id: string;
   rental_id: string;
   rental_code: string;
-  item_id: string;
+  item_id?: string | null;
+  delivery_job_id?: string | null;
   reviewer_id: string;
   reviewer_name: string;
   reviewee_id: string;
   reviewee_name: string;
-  reviewer_role: "OWNER" | "RENTER";
+  reviewer_role: "OWNER" | "RENTER" | "DELIVERY_PARTNER";
+  reviewee_role: ReviewSubjectRole;
   overall_rating: number;
   condition_rating?: number | null;
   communication_rating?: number | null;
   punctuality_rating?: number | null;
+  accuracy_rating?: number | null;
+  item_care_rating?: number | null;
+  timeliness_rating?: number | null;
+  professionalism_rating?: number | null;
+  item_handling_rating?: number | null;
   comment: string;
   moderation_status: ReviewModerationStatus;
   created_at: string;
+}
+
+export interface AuthSessionSummary {
+  id: string;
+  active_role: UserRole;
+  user_agent?: string | null;
+  masked_ip?: string | null;
+  is_current: boolean;
+  created_at: string;
+  last_used_at?: string | null;
+  expires_at: string;
+  revoked_at?: string | null;
+  revoked_reason?: string | null;
+}
+
+export interface RoleReputationStats {
+  role: ReviewSubjectRole;
+  completed_count: number;
+  active_listings_count: number;
+  cancelled_count: number;
+  response_rate_pct?: number | null;
+  average_rating?: number | null;
+  review_count: number;
+  category_averages: Record<string, number>;
+}
+
+export interface PublicReviewSummary {
+  id: string;
+  reviewer_name: string;
+  reviewer_role: string;
+  reviewee_role: ReviewSubjectRole;
+  overall_rating: number;
+  condition_rating?: number | null;
+  communication_rating?: number | null;
+  punctuality_rating?: number | null;
+  accuracy_rating?: number | null;
+  item_care_rating?: number | null;
+  timeliness_rating?: number | null;
+  professionalism_rating?: number | null;
+  item_handling_rating?: number | null;
+  comment: string;
+  created_at: string;
+}
+
+export interface PublicProfile {
+  user_id: string;
+  display_name: string;
+  bio?: string | null;
+  city?: string | null;
+  neighborhood?: string | null;
+  avatar_url?: string | null;
+  avatar_thumb_url?: string | null;
+  member_since: string;
+  is_email_verified: boolean;
+  is_phone_verified: boolean;
+  is_identity_verified: boolean;
+  owner_stats: RoleReputationStats;
+  renter_stats: RoleReputationStats;
+  partner_stats?: RoleReputationStats | null;
+  reviews: PublicReviewSummary[];
+}
+
+export interface ProfileDashboard {
+  user_id: string;
+  member_since: string;
+  active_memberships_count: number;
+  membership_labels: string[];
+  owner_stats: RoleReputationStats;
+  renter_stats: RoleReputationStats;
+  partner_stats?: RoleReputationStats | null;
+  verification_statuses: Record<string, VerificationStatus>;
+  unread_notifications_count: number;
+}
+
+export interface AvatarUploadResult {
+  avatar_url: string;
+  avatar_thumb_url: string;
+}
+
+export interface UserPreferences {
+  notify_rentals: boolean;
+  notify_negotiations: boolean;
+  notify_chat: boolean;
+  notify_delivery: boolean;
+  notify_reviews: boolean;
+  notify_verifications: boolean;
+  notify_disputes: boolean;
+  show_read_receipts: boolean;
+  quiet_mode_enabled: boolean;
+}
+
+export interface DataExportRecord {
+  id: string;
+  status: string;
+  created_at: string;
+  expires_at?: string | null;
+  bundle: Record<string, unknown>;
+}
+
+export interface AccountDeletionResponse {
+  deletion_requested_at: string;
+  status: string;
+  message: string;
+}
+
+export interface UserVerificationRecord {
+  id: string;
+  user_id: string;
+  verification_scope: VerificationScope;
+  status: VerificationStatus;
+  document_type?: string | null;
+  has_document: boolean;
+  submitted_note?: string | null;
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
+  retention_expires_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VerificationPresignResponse {
+  verification_id: string;
+  upload_url: string;
+  expires_at: string;
+  required_headers: Record<string, string>;
+}
+
+export interface ContactVerifyAck {
+  scope: "EMAIL" | "PHONE";
+  expires_at: string;
+  dev_code?: string | null;
+  message: string;
+}
+
+export interface AdminVerificationDocumentUrl {
+  verification_id: string;
+  download_url: string;
+  expires_at: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: string;
+  message_type: ChatMessageType;
+  body: string;
+  is_quick_reply: boolean;
+  delivered_at?: string | null;
+  created_at: string;
+}
+
+export interface DeliveryConversation {
+  id: string;
+  delivery_job_id: string;
+  job_code: string;
+  rental_id: string;
+  rental_code: string;
+  leg_type: string;
+  job_status: string;
+  status: DeliveryConversationStatus;
+  unread_count: number;
+  is_blocked_by_me: boolean;
+  is_read_only: boolean;
+  retention_until?: string | null;
+  online_participant_roles: string[];
+  quick_replies: string[];
+  messages: ChatMessage[];
+}
+
+export interface ChatReport {
+  id: string;
+  conversation_id: string;
+  delivery_job_id: string;
+  rental_code: string;
+  message_id?: string | null;
+  reported_by_user_id: string;
+  reason: string;
+  details?: string | null;
+  block_chat: boolean;
+  status: ChatReportStatus;
+  reviewed_by_admin_id?: string | null;
+  resolution_notes?: string | null;
+  created_at: string;
+}
+
+export interface UserNotification {
+  id: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface NotificationFeed {
+  unread_count: number;
+  items: UserNotification[];
+}
+
+export interface SecurityEventRecord {
+  id: string;
+  user_id?: string | null;
+  event_type: string;
+  severity: SecurityEventSeverity;
+  masked_ip?: string | null;
+  request_id?: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminRetentionRunResult {
+  expired_notifications_deleted: number;
+  expired_chat_messages_redacted: number;
+  expired_kyc_objects_purged: number;
+  ran_at: string;
+}
+
+export interface AdminObservabilityMetrics {
+  uptime_seconds: number;
+  http: {
+    requests_total: number;
+    status_2xx_3xx: number;
+    status_4xx: number;
+    status_5xx: number;
+    rate_limit_hits: number;
+    p50_ms: number;
+    p95_ms: number;
+    p99_ms: number;
+  };
+  database: {
+    health: string;
+    pool: {
+      status: string;
+      size?: number;
+      checked_out?: number;
+      overflow?: number;
+    };
+  };
+  redis: {
+    status: string;
+    latency_ms?: number | null;
+  };
+  websocket: {
+    active_connections: number;
+    messages_delivered_total: number;
+    p50_delivery_ms: number;
+    p95_delivery_ms: number;
+  };
+  security: {
+    events_recorded_total: number;
+  };
 }
 
 export interface ReviewReport {

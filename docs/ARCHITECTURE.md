@@ -80,4 +80,24 @@ ANYTIME is structured as a **monorepo** pairing three purpose-built Next.js fron
 
 ## 4. Backend Modular Monolith Layout
 
-`backend/app/` separates cross-cutting infrastructure (`config/`, `core/`, `database/`, `models/`, `schemas/`, `services/`) from vertical domain modules under `modules/` (`auth`, `listings`, `rentals`, `delivery`, `memberships`, `evidence_disputes`, `admin`). This preserves fast transactional consistency inside PostgreSQL while preventing circular dependencies and code duplication.
+`backend/app/` separates cross-cutting infrastructure (`config/`, `core/`, `database/`, `models/`, `schemas/`, `services/`) from vertical domain modules under `modules/` (`auth`, `users`, `verifications`, `listings`, `rentals`, `delivery`, `chat`, `notifications`, `memberships`, `evidence_disputes`, `location`, `admin`). This preserves fast transactional consistency inside PostgreSQL while preventing circular dependencies and code duplication.
+
+---
+
+## 5. Trust, Communication, Security & Scalability Architecture (Current)
+
+1. **Data Classification & Strict Separation:**
+   - **Public Profile (`/users/{user_id}/public-profile`):** Display name, avatar (`avatar-content`), public bio, neighborhood/city, verified status booleans (`is_email_verified`, `is_phone_verified`, `is_identity_verified`), role reputation stats, and published reviews.
+   - **Private Account (`/users/me*`):** Email, phone, sessions, preferences, data exports, deletion status.
+   - **Private KYC & Chat Evidence:** Private MinIO objects (`identity-verifications/`) and private chat transcripts require `TRUST_MODERATOR`, `SECURITY_AUDITOR`, or `SUPER_ADMIN` scope plus mandatory justification (`reason >= 8 chars`), written to both `admin_audit_logs` and `security_events`.
+2. **Authentication & Security Controls:**
+   - Argon2 password hashing; bounded-lifetime JWT access tokens + opaque refresh tokens with rotation, `.with_for_update()` locking, and reuse detection (invalidating the entire compromised session).
+   - Distributed Redis sliding-window rate limits + login brute-force lockout, password-change/suspension immediate session revocation, `SecurityTelemetryMiddleware` (CORS tightening, `413` body cap, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cache-Control: no-store` on sensitive routes), and structured PII/secret redaction.
+   - Strict Pillow decode + thumbnail generation for listing photos & avatars (`_thumb.jpg`), plus file magic-byte header validation blocking HTML/SVG/EXE spoofing on evidence and KYC uploads.
+3. **Delivery Partner In-App Chat & Unified Notifications:**
+   - Job-scoped conversations (`DeliveryConversation` — unique per `delivery_job_id`) shared exclusively by the rental Owner, Renter, and currently assigned Delivery Partner.
+   - XSS/HTML blocking (`UNSAFE_CHAT_CONTENT`) and regex leakage guard preventing 6-digit handover/OTP sharing in chat messages.
+   - Multi-worker WebSocket fan-out & presence via `RedisRealtimeBroker` (`redis.asyncio` Pub/Sub); automatic `READ_ONLY` lock after delivery completion (30-day retention) and immediate WebSocket/REST revocation on partner reassignment, cancellation, or account suspension.
+4. **Scalability, Observability & Unresolved Production Risks:**
+   - Bounded SQLAlchemy `QueuePool` (`pool_size=20`, `max_overflow=20`, `pool_timeout=15s`, `pool_recycle=1800s`, `pool_pre_ping=True`), Redis TTL caching on category trees/delivery pricing/public profiles/delivery metrics, `/api/v1/health/live` + `/api/v1/health/ready`, and `/api/v1/admin/observability/metrics` (p50/p95/p99 HTTP latencies, DB pool, Redis, WS stats).
+   - **Unresolved Production Blockers:** Cloud KMS secret management, automated external KYC provider integration (current workflow supports private upload + manual Admin trust review only), live email/SMS OTP delivery gateway (`expose_dev_otp=False` in production), and automated off-host encrypted backup scheduler (verified locally via `scripts/backup_db_minio.sh` + `scripts/restore_verify.sh`).

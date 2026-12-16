@@ -11,10 +11,12 @@ import {
   CheckCircleIcon,
   ClockIcon,
   DataTable,
+  DeliveryChatPanel,
   EmptyState,
   HandoverVerificationCard,
   Input,
   MapPinIcon,
+  NotificationBellMenu,
   PackageIcon,
   ProtectedAuthShell,
   RefreshIcon,
@@ -35,6 +37,7 @@ import type {
   RentalEvidence,
 } from "@anytime/shared-types";
 import { PartnerLiveGpsCard } from "../components/PartnerLiveGpsCard";
+import { PartnerTrustPanel } from "../components/PartnerTrustPanel";
 
 type DeliveryTab = "AVAILABLE" | "MY_JOBS" | "HISTORY" | "PROFILE";
 
@@ -400,6 +403,11 @@ function DeliveryPartnerDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <NotificationBellMenu
+            client={client}
+            onNavigate={() => setTab("MY_JOBS")}
+            onOpenPreferences={() => setTab("PROFILE")}
+          />
           <Button
             variant={partner?.is_available ? "outline" : "primary"}
             disabled={acting}
@@ -1133,6 +1141,13 @@ function DeliveryPartnerDashboard() {
                       </div>
                     )}
                   </Card>
+
+                  <DeliveryChatPanel
+                    client={client}
+                    jobId={selectedJob.id}
+                    currentUserId={user.id}
+                    title={`Live Dispatch Chat • ${selectedJob.job_code}`}
+                  />
                 </div>
               )}
             </div>
@@ -1218,50 +1233,53 @@ function DeliveryPartnerDashboard() {
 
       {/* TAB 4: Profile & Areas */}
       {tab === "PROFILE" && (
-        <Card
-          title="Vehicle & Service Area Settings"
-          subtitle="Operational details for dispatch matching"
-        >
-          <form onSubmit={handleSaveProfile} className="grid gap-4 md:grid-cols-2">
-            <Input
-              label="Vehicle Type"
-              value={vehicleType}
-              onChange={(e) => setVehicleType(e.target.value)}
-              required
-            />
-            <Input
-              label="Vehicle Details"
-              value={vehicleDetails}
-              onChange={(e) => setVehicleDetails(e.target.value)}
-            />
-            <Input
-              label="Service Area"
-              value={serviceArea}
-              onChange={(e) => setServiceArea(e.target.value)}
-              required
-            />
-            <Input
-              label="Contact Phone"
-              value={contactPhone}
-              onChange={(e) => setContactPhone(e.target.value)}
-            />
-            <Input
-              label="License Number"
-              value={licenseNumber}
-              onChange={(e) => setLicenseNumber(e.target.value)}
-            />
-            <Input
-              label="Verification Doc Ref"
-              value={verificationDocRef}
-              onChange={(e) => setVerificationDocRef(e.target.value)}
-            />
-            <div className="md:col-span-2">
-              <Button type="submit" variant="primary" disabled={saving}>
-                {saving ? "Saving..." : "Update Partner Profile"}
-              </Button>
-            </div>
-          </form>
-        </Card>
+        <div className="space-y-6">
+          <Card
+            title="Vehicle & Service Area Settings"
+            subtitle="Operational details for dispatch matching"
+          >
+            <form onSubmit={handleSaveProfile} className="grid gap-4 md:grid-cols-2">
+              <Input
+                label="Vehicle Type"
+                value={vehicleType}
+                onChange={(e) => setVehicleType(e.target.value)}
+                required
+              />
+              <Input
+                label="Vehicle Details"
+                value={vehicleDetails}
+                onChange={(e) => setVehicleDetails(e.target.value)}
+              />
+              <Input
+                label="Service Area"
+                value={serviceArea}
+                onChange={(e) => setServiceArea(e.target.value)}
+                required
+              />
+              <Input
+                label="Contact Phone"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+              />
+              <Input
+                label="License Number"
+                value={licenseNumber}
+                onChange={(e) => setLicenseNumber(e.target.value)}
+              />
+              <Input
+                label="Verification Doc Ref"
+                value={verificationDocRef}
+                onChange={(e) => setVerificationDocRef(e.target.value)}
+              />
+              <div className="md:col-span-2">
+                <Button type="submit" variant="primary" disabled={saving}>
+                  {saving ? "Saving..." : "Update Partner Profile"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+          <PartnerTrustPanel />
+        </div>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -5,28 +6,39 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import ensure_utc
 from app.core.enums import (
+    DeliveryLegStatus,
     RentalEventType,
     RentalStatus,
     ReviewModerationStatus,
     ReviewReportStatus,
+    ReviewSubjectRole,
 )
 from app.core.exceptions import AnytimeError
-from app.models import AdminAuditLog, Rental, RentalEvent, RentalReview, ReviewReport, User
+from app.models import (
+    AdminAuditLog,
+    DeliveryJob,
+    Rental,
+    RentalEvent,
+    RentalReview,
+    ReviewReport,
+    User,
+)
 from app.schemas import (
     AdminReviewModerationRequest,
     RentalReviewCreateRequest,
     ReviewReportCreateRequest,
 )
+from app.services.redis_service import cache_delete
 
 
 def serialize_review(review: RentalReview, *, rental_code: str = "") -> dict:
     reviewer_name = (
-        review.reviewer.profile.full_name
+        review.reviewer.profile.display_name or review.reviewer.profile.full_name
         if review.reviewer and review.reviewer.profile
         else "Participant"
     )
     reviewee_name = (
-        review.reviewee.profile.full_name
+        review.reviewee.profile.display_name or review.reviewee.profile.full_name
         if review.reviewee and review.reviewee.profile
         else "Participant"
     )
@@ -35,15 +47,22 @@ def serialize_review(review: RentalReview, *, rental_code: str = "") -> dict:
         "rental_id": review.rental_id,
         "rental_code": rental_code,
         "item_id": review.item_id,
+        "delivery_job_id": review.delivery_job_id,
         "reviewer_id": review.reviewer_id,
         "reviewer_name": reviewer_name,
         "reviewee_id": review.reviewee_id,
         "reviewee_name": reviewee_name,
         "reviewer_role": review.reviewer_role,
+        "reviewee_role": review.reviewee_role,
         "overall_rating": review.overall_rating,
         "condition_rating": review.condition_rating,
         "communication_rating": review.communication_rating,
         "punctuality_rating": review.punctuality_rating,
+        "accuracy_rating": review.accuracy_rating,
+        "item_care_rating": review.item_care_rating,
+        "timeliness_rating": review.timeliness_rating,
+        "professionalism_rating": review.professionalism_rating,
+        "item_handling_rating": review.item_handling_rating,
         "comment": review.comment,
         "moderation_status": ReviewModerationStatus(review.moderation_status),
         "created_at": ensure_utc(review.created_at),
@@ -71,7 +90,7 @@ def create_rental_review(
     reviewer_id: UUID,
     payload: RentalReviewCreateRequest,
 ) -> dict:
-    """Owner reviews Renter or Renter reviews Owner after rental reaches RETURNED."""
+    """Owner/Renter reviews counterparty or Delivery Partner after rental reaches RETURNED."""
     rental = db.scalar(select(Rental).where(Rental.id == rental_id))
     if rental is None:
         raise AnytimeError(
@@ -93,36 +112,111 @@ def create_rental_review(
             status_code=409,
         )
 
+    reviewer_role = "OWNER" if reviewer_id == rental.owner_id else "RENTER"
+    delivery_job_id: UUID | None = None
+    review_item_id: UUID | None = rental.item_id
+
+    if (
+        payload.target_role == ReviewSubjectRole.DELIVERY_PARTNER.value
+        or payload.delivery_job_id is not None
+    ):
+        if payload.delivery_job_id is not None:
+            job = db.scalar(select(DeliveryJob).where(DeliveryJob.id == payload.delivery_job_id))
+            if job is None or job.rental_id != rental.id:
+                raise AnytimeError(
+                    code="JOB_NOT_FOUND",
+                    message="Delivery job does not belong to this rental.",
+                    status_code=404,
+                )
+        else:
+            job = db.scalar(
+                select(DeliveryJob)
+                .where(
+                    DeliveryJob.rental_id == rental.id,
+                    DeliveryJob.assigned_partner_id.is_not(None),
+                    DeliveryJob.status.in_(
+                        [
+                            DeliveryLegStatus.DELIVERED.value,
+                            DeliveryLegStatus.RETURNED_TO_ORIGIN.value,
+                        ]
+                    ),
+                )
+                .order_by(DeliveryJob.completed_at.desc())
+            )
+            if job is None:
+                raise AnytimeError(
+                    code="DELIVERY_PARTNER_NOT_ELIGIBLE",
+                    message="No completed delivery partner leg found for this rental.",
+                    status_code=409,
+                )
+        if job.assigned_partner_id is None or job.status not in (
+            DeliveryLegStatus.DELIVERED.value,
+            DeliveryLegStatus.RETURNED_TO_ORIGIN.value,
+        ):
+            raise AnytimeError(
+                code="DELIVERY_PARTNER_NOT_ELIGIBLE",
+                message="Delivery partner can only be reviewed after delivery completion.",
+                status_code=409,
+            )
+        reviewee_id = job.assigned_partner_id
+        reviewee_role = ReviewSubjectRole.DELIVERY_PARTNER.value
+        delivery_job_id = job.id
+        review_item_id = None
+    else:
+        default_target = (
+            ReviewSubjectRole.RENTER.value
+            if reviewer_id == rental.owner_id
+            else ReviewSubjectRole.OWNER.value
+        )
+        if payload.target_role is not None and payload.target_role != default_target:
+            raise AnytimeError(
+                code="INVALID_REVIEW_TARGET",
+                message=f"As {reviewer_role}, peer review must target {default_target}.",
+                status_code=422,
+            )
+        reviewee_id = (
+            rental.renter_id if reviewer_id == rental.owner_id else rental.owner_id
+        )
+        reviewee_role = default_target
+
+    if reviewee_id == reviewer_id:
+        raise AnytimeError(
+            code="SELF_REVIEW_FORBIDDEN",
+            message="Users cannot submit a review for themselves.",
+            status_code=400,
+        )
+
     existing = db.scalar(
         select(RentalReview).where(
             RentalReview.rental_id == rental.id,
             RentalReview.reviewer_id == reviewer_id,
+            RentalReview.reviewee_role == reviewee_role,
         )
     )
     if existing is not None:
         raise AnytimeError(
             code="DUPLICATE_REVIEW",
-            message="You have already submitted a review for this rental.",
+            message=f"You have already submitted a {reviewee_role} review for this rental.",
             status_code=409,
         )
 
-    if reviewer_id == rental.owner_id:
-        reviewer_role = "OWNER"
-        reviewee_id = rental.renter_id
-    else:
-        reviewer_role = "RENTER"
-        reviewee_id = rental.owner_id
-
     review = RentalReview(
         rental_id=rental.id,
-        item_id=rental.item_id,
+        item_id=review_item_id,
+        delivery_job_id=delivery_job_id,
         reviewer_id=reviewer_id,
         reviewee_id=reviewee_id,
         reviewer_role=reviewer_role,
+        reviewee_role=reviewee_role,
         overall_rating=payload.overall_rating,
         condition_rating=payload.condition_rating,
         communication_rating=payload.communication_rating,
         punctuality_rating=payload.punctuality_rating,
+        accuracy_rating=payload.accuracy_rating,
+        item_care_rating=payload.item_care_rating,
+        timeliness_rating=payload.timeliness_rating,
+        professionalism_rating=payload.professionalism_rating,
+        item_handling_rating=payload.item_handling_rating,
         comment=payload.comment.strip(),
         moderation_status=ReviewModerationStatus.PUBLISHED.value,
     )
@@ -134,10 +228,15 @@ def create_rental_review(
             event_type=RentalEventType.REVIEW_SUBMITTED.value,
             from_status=rental.status,
             to_status=rental.status,
-            metadata_json={"reviewer_role": reviewer_role, "rating": payload.overall_rating},
+            metadata_json={
+                "reviewer_role": reviewer_role,
+                "reviewee_role": reviewee_role,
+                "rating": payload.overall_rating,
+            },
         )
     )
     db.commit()
+    cache_delete(f"public_profile:{reviewee_id}")
 
     loaded = db.scalar(
         select(RentalReview)
@@ -203,6 +302,31 @@ def list_public_reviews_for_item(db: Session, *, item_id: UUID) -> list[dict]:
             .order_by(RentalReview.created_at.desc())
         ).all()
     )
+    return [serialize_review(r, rental_code="") for r in rows]
+
+
+def list_public_reviews_for_user(
+    db: Session,
+    *,
+    user_id: UUID,
+    subject_role: str | None = None,
+) -> list[dict]:
+    """List published public reviews received by a user across Owner/Renter/Partner roles."""
+    stmt = (
+        select(RentalReview)
+        .options(
+            selectinload(RentalReview.reviewer).selectinload(User.profile),
+            selectinload(RentalReview.reviewee).selectinload(User.profile),
+        )
+        .where(
+            RentalReview.reviewee_id == user_id,
+            RentalReview.moderation_status == ReviewModerationStatus.PUBLISHED.value,
+        )
+        .order_by(RentalReview.created_at.desc())
+    )
+    if subject_role:
+        stmt = stmt.where(RentalReview.reviewee_role == subject_role)
+    rows = list(db.scalars(stmt).all())
     return [serialize_review(r, rental_code="") for r in rows]
 
 
@@ -283,6 +407,7 @@ def admin_moderate_review(
     review.moderation_status = payload.moderation_status.value
     review.moderated_by_admin_id = admin_id
     review.moderation_notes = payload.moderation_notes
+    review.moderated_at = datetime.now(UTC)
 
     for report in db.scalars(
         select(ReviewReport).where(
@@ -311,6 +436,7 @@ def admin_moderate_review(
         )
     )
     db.commit()
+    cache_delete(f"public_profile:{review.reviewee_id}")
     db.refresh(review)
     rental_code = db.scalar(select(Rental.rental_code).where(Rental.id == review.rental_id)) or ""
     return serialize_review(review, rental_code=rental_code)

@@ -13,11 +13,13 @@ from app.core.enums import (
     DeliveryLegType,
     FulfillmentMode,
     HandoverVerificationStatus,
+    NotificationCategory,
     RentalStatus,
 )
 from app.core.exceptions import AnytimeError
 from app.models import (
     DeliveryComplaint,
+    DeliveryConversation,
     DeliveryJob,
     DeliveryJobEvent,
     HandoverVerification,
@@ -25,6 +27,7 @@ from app.models import (
     Rental,
     User,
 )
+from app.modules.chat.service import revoke_partner_chat_on_reassignment
 from app.modules.delivery.eligibility_service import (
     assert_partner_eligible,
     service_area_matches,
@@ -33,6 +36,7 @@ from app.modules.delivery.pricing_service import (
     HaversineDistanceProvider,
     resolve_pricing_config,
 )
+from app.modules.notifications.service import create_notification
 from app.schemas import (
     AssignedPartnerPublicOut,
     DeliveryComplaintCreateRequest,
@@ -719,6 +723,21 @@ def accept_delivery_job(
             metadata_json={"partner_id": str(partner_id)},
         )
     )
+    if job.rental is not None:
+        for uid in (job.rental.owner_id, job.rental.renter_id):
+            create_notification(
+                db,
+                user_id=uid,
+                category=NotificationCategory.DELIVERY_ASSIGNMENT,
+                title=f"Delivery Partner Assigned ({job.job_code})",
+                body=(
+                    f"A verified partner accepted {job.leg_type.lower()} delivery "
+                    f"for rental {job.rental_code}."
+                ),
+                entity_type="delivery_job",
+                entity_id=str(job.id),
+                dedupe_key=f"job_acc:{job.id}:{partner_id}:{uid}",
+            )
     db.commit()
     return serialize_job(
         _load_job_with_relations(db, job_id=job.id),
@@ -789,6 +808,11 @@ def reject_delivery_job(
     job.offered_to_partner_id = None
     job.offer_expires_at = None
     job.accepted_at = None
+    conv = db.scalar(
+        select(DeliveryConversation).where(DeliveryConversation.delivery_job_id == job.id)
+    )
+    if conv is not None:
+        conv.assigned_partner_id = None
 
     db.add(
         DeliveryJobEvent(
@@ -801,6 +825,12 @@ def reject_delivery_job(
         )
     )
     db.commit()
+    if is_assigned_pre_collection:
+        revoke_partner_chat_on_reassignment(
+            job_id=job.id,
+            previous_partner_id=partner_id,
+            reason="JOB_RELEASED_BY_PARTNER",
+        )
     return serialize_job(
         _load_job_with_relations(db, job_id=job.id),
         viewer_role="PARTNER",
@@ -889,6 +919,25 @@ def mark_in_transit(
             metadata_json={},
         )
     )
+    if job.rental is not None:
+        notif_cat = (
+            NotificationCategory.PICKUP_UPDATE
+            if job.leg_type == DeliveryLegType.PICKUP.value
+            else NotificationCategory.RETURN_UPDATE
+        )
+        for uid in (job.rental.owner_id, job.rental.renter_id):
+            create_notification(
+                db,
+                user_id=uid,
+                category=notif_cat,
+                title=f"Delivery In Transit ({job.job_code})",
+                body=(
+                    f"Partner is now in transit for {job.leg_type.lower()} "
+                    f"leg of {job.rental_code}."
+                ),
+                entity_type="delivery_job",
+                entity_id=str(job.id),
+            )
     db.commit()
     return serialize_job(
         _load_job_with_relations(db, job_id=job.id),
@@ -1044,6 +1093,12 @@ def admin_assign_or_offer_job(
     job.assigned_partner_id = None
     job.offered_to_partner_id = partner_user_id
     job.offer_expires_at = now + timedelta(minutes=offer_expiry_minutes)
+    if prev_partner is not None:
+        conv = db.scalar(
+            select(DeliveryConversation).where(DeliveryConversation.delivery_job_id == job.id)
+        )
+        if conv is not None:
+            conv.assigned_partner_id = None
 
     db.add(
         DeliveryJobEvent(
@@ -1063,6 +1118,12 @@ def admin_assign_or_offer_job(
         )
     )
     db.commit()
+    if prev_partner is not None:
+        revoke_partner_chat_on_reassignment(
+            job_id=job.id,
+            previous_partner_id=prev_partner,
+            reason="JOB_REASSIGNED",
+        )
     return serialize_job(_load_job_with_relations(db, job_id=job.id), viewer_role="ADMIN")
 
 
@@ -1106,6 +1167,12 @@ def admin_release_job_to_pool(
     job.accepted_at = None
     job.failed_at = None
     job.failure_reason = None
+    if prev_partner is not None:
+        conv = db.scalar(
+            select(DeliveryConversation).where(DeliveryConversation.delivery_job_id == job.id)
+        )
+        if conv is not None:
+            conv.assigned_partner_id = None
 
     db.add(
         DeliveryJobEvent(
@@ -1118,4 +1185,10 @@ def admin_release_job_to_pool(
         )
     )
     db.commit()
+    if prev_partner is not None:
+        revoke_partner_chat_on_reassignment(
+            job_id=job.id,
+            previous_partner_id=prev_partner,
+            reason="JOB_RELEASED_TO_POOL",
+        )
     return serialize_job(_load_job_with_relations(db, job_id=job.id), viewer_role="ADMIN")

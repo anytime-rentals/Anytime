@@ -105,8 +105,32 @@
   - `GET /api/v1/admin/reviews`, `GET /api/v1/admin/reviews/reports`, `PATCH /api/v1/admin/reviews/{review_id}/moderate`
   - `GET /api/v1/admin/disputes?status=...&category=...`, `GET /api/v1/admin/disputes/{dispute_id}`, `PATCH /api/v1/admin/disputes/{dispute_id}`, `POST /api/v1/admin/disputes/{dispute_id}/messages`
 
-### M6 — Internal Admin Governance
-- `GET /api/v1/admin/overview` — Platform metrics and active rentals/disputes summary.
-- `POST /api/v1/admin/memberships/plans` & `PATCH /api/v1/admin/memberships/plans/{plan_id}` — Configure membership plans dynamically.
-- `GET /api/v1/admin/delivery-partners` & `PATCH /api/v1/admin/delivery-partners/{user_id}` — Approve or suspend delivery partners.
-- `GET /api/v1/admin/disputes` & `POST /api/v1/admin/disputes/{dispute_id}/resolve` — Adjudicate disputes with audit logging.
+### Trust, Communication, Notifications, Verification, Security & Observability (Implemented)
+- **Health & Observability:**
+  - `GET /api/v1/health/live` & `GET /api/v1/health/ready` — Fast liveness probe and deep PostgreSQL + Redis + MinIO readiness check.
+  - `GET /api/v1/admin/observability/metrics` — Live HTTP p50/p95/p99 latency, rate-limit hits, DB pool stats, Redis latency, and WebSocket metrics (`ADMIN`).
+- **Sessions & Account Security:**
+  - `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{session_id}`, `POST /api/v1/auth/sessions/revoke-others`, `POST /api/v1/auth/change-password`.
+- **Unified Profile, Public Profile, Avatars, Preferences & Data Rights:**
+  - `GET /api/v1/users/me/dashboard` — Owner/Renter/Partner reputation & verification summary.
+  - `GET /api/v1/users/{user_id}/public-profile` — Allow-listed public trust profile (zero PII).
+  - `POST /api/v1/users/me/avatar` & `GET /api/v1/users/avatar-content/{object_key}` — Pillow-verified avatar + thumbnail upload & serving.
+  - `GET /api/v1/users/me/preferences` & `PATCH /api/v1/users/me/preferences`.
+  - `POST /api/v1/users/me/data-export`, `GET /api/v1/users/me/data-exports`, `POST /api/v1/users/me/deletion-request`.
+- **Identity & Contact Verification:**
+  - `GET /api/v1/verifications/me`, `POST /api/v1/verifications/contact/request`, `POST /api/v1/verifications/contact/confirm`.
+  - `POST /api/v1/verifications/identity/presign`, `POST /api/v1/verifications/identity/submit`.
+- **Extended Reviews & Partner Ratings:**
+  - `POST /api/v1/reviews/rentals/{rental_id}` (`target_role: OWNER | RENTER | DELIVERY_PARTNER`) & `GET /api/v1/reviews/users/{user_id}`.
+- **Delivery Partner In-App Chat:**
+  - `GET /api/v1/chat/conversations`, `GET /api/v1/chat/jobs/{job_id}`, `POST /api/v1/chat/jobs/{job_id}/messages`, `POST /api/v1/chat/jobs/{job_id}/read`, `POST /api/v1/chat/jobs/{job_id}/report`, `WS /api/v1/chat/ws/jobs/{job_id}`.
+- **Unified Notifications:**
+  - `GET /api/v1/notifications`, `POST /api/v1/notifications/{notification_id}/read`, `POST /api/v1/notifications/read-all`.
+- **Admin Trust, Moderation, Security & Retention Controls:**
+  - `GET /api/v1/admin/verifications`, `POST /api/v1/admin/verifications/{verification_id}/document-url`, `PATCH /api/v1/admin/verifications/{verification_id}`
+  - `GET /api/v1/admin/chat/reports`, `POST /api/v1/admin/chat/reports/{report_id}/transcript`, `PATCH /api/v1/admin/chat/reports/{report_id}`
+  - `POST /api/v1/admin/users/{user_id}/suspend`, `PATCH /api/v1/admin/users/{user_id}/admin-scope`
+  - `GET /api/v1/admin/security/events`, `POST /api/v1/admin/retention/purge`
+
+### M6 — Final Deployment & Release Readiness (Deferred until Founder Review)
+- Production cloud deployment, KMS secrets & external KYC/OTP provider integration remain outside M5/Trust scope until M6 authorization.

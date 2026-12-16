@@ -4,7 +4,9 @@ from uuid import UUID
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -30,6 +32,27 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    suspended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    suspension_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    suspended_by_admin_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    deletion_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     profile: Mapped["UserProfile | None"] = relationship(
         back_populates="user",
@@ -65,6 +88,14 @@ class UserProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     neighborhood: Mapped[str | None] = mapped_column(String(100), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    avatar_thumb_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    preferred_city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    preferred_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    preferred_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    show_neighborhood_publicly: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    allow_public_reviews: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="profile")
 
@@ -81,6 +112,7 @@ class UserRoleAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     role: Mapped[str] = mapped_column(String(32), nullable=False)
+    admin_scope: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     granted_by_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),

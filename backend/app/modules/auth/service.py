@@ -1,12 +1,18 @@
 import secrets
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.core.deps import AuthContext, ensure_utc
-from app.core.enums import AuthOtpPurpose, DeliveryApprovalStatus, UserRole
+from app.core.enums import (
+    AuthOtpPurpose,
+    DeliveryApprovalStatus,
+    SecurityEventSeverity,
+    UserRole,
+)
 from app.core.exceptions import AnytimeError
 from app.core.security import (
     create_access_token,
@@ -24,6 +30,11 @@ from app.models import (
     UserProfile,
     UserRoleAssignment,
 )
+from app.modules.auth.security_service import (
+    enforce_rate_limit,
+    mask_ip_address,
+    record_security_event,
+)
 from app.modules.memberships.service import assign_default_memberships
 from app.modules.rentals.security_utils import (
     generate_six_digit_code,
@@ -37,11 +48,14 @@ from app.schemas import (
     AuthOtpVerifyOut,
     AuthOtpVerifyRequest,
     AuthResponse,
+    AuthSessionOut,
+    ChangePasswordRequest,
     LoginRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
+    SessionRevokeAckResponse,
     TokenPair,
 )
 
@@ -65,8 +79,9 @@ def _issue_session_tokens(
         refresh_token_hash=hash_token(raw_refresh),
         active_role=user.active_role,
         expires_at=session_expires_at,
-        user_agent=user_agent,
-        ip_address=ip_address,
+        last_used_at=now,
+        user_agent=user_agent[:255] if user_agent else None,
+        ip_address=ip_address[:64] if ip_address else None,
     )
     db.add(session)
     db.flush()
@@ -94,8 +109,25 @@ def register_user(
     user_agent: str | None = None,
     ip_address: str | None = None,
 ) -> AuthResponse:
-    """Register a unified Owner+Renter account or a Delivery Partner applicant."""
+    """Register a unified Owner+Renter user or a Delivery Partner applicant."""
+    enforce_rate_limit(
+        scope="auth_register",
+        identifier=ip_address or "unknown",
+        limit=settings.auth_rate_limit_per_minute,
+        window_seconds=60,
+        settings=settings,
+        db=db,
+        ip_address=ip_address,
+    )
     if payload.account_type == "ADMIN":
+        record_security_event(
+            db,
+            event_type="ADMIN_REGISTRATION_BLOCKED",
+            severity=SecurityEventSeverity.WARN,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            commit=True,
+        )
         raise AnytimeError(
             code="FORBIDDEN",
             message="Admin permissions cannot be granted through public registration.",
@@ -208,8 +240,18 @@ def login_user(
     user_agent: str | None = None,
     ip_address: str | None = None,
 ) -> AuthResponse:
-    """Verify email/password and establish an authenticated session."""
+    """Verify email/password with brute-force lockout protection and rate limiting."""
     normalized_email = payload.email.strip().lower()
+    enforce_rate_limit(
+        scope="auth_login",
+        identifier=f"{ip_address or 'unknown'}:{normalized_email}",
+        limit=settings.login_rate_limit_per_minute,
+        window_seconds=60,
+        settings=settings,
+        db=db,
+        ip_address=ip_address,
+    )
+    now = datetime.now(UTC)
     user = db.scalar(
         select(User)
         .options(
@@ -219,7 +261,48 @@ def login_user(
         )
         .where(User.email == normalized_email)
     )
+    if user is not None and user.locked_until is not None and ensure_utc(user.locked_until) > now:
+        record_security_event(
+            db,
+            event_type="LOGIN_BLOCKED_LOCKED",
+            severity=SecurityEventSeverity.WARN,
+            user_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            commit=True,
+        )
+        raise AnytimeError(
+            code="ACCOUNT_LOCKED",
+            message="Too many failed login attempts. Try again later.",
+            status_code=429,
+        )
+
     if user is None or not verify_password(payload.password, user.password_hash):
+        if user is not None:
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= settings.login_lockout_threshold:
+                user.locked_until = now + timedelta(minutes=settings.login_lockout_minutes)
+                record_security_event(
+                    db,
+                    event_type="LOGIN_LOCKED",
+                    severity=SecurityEventSeverity.WARN,
+                    user_id=user.id,
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                    details={"attempts": user.failed_login_attempts},
+                    commit=True,
+                )
+            else:
+                record_security_event(
+                    db,
+                    event_type="LOGIN_FAILED",
+                    severity=SecurityEventSeverity.INFO,
+                    user_id=user.id,
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                    details={"attempts": user.failed_login_attempts},
+                    commit=True,
+                )
         raise AnytimeError(
             code="INVALID_CREDENTIALS",
             message="Invalid email or password.",
@@ -231,6 +314,12 @@ def login_user(
             message="This account has been deactivated.",
             status_code=403,
         )
+    if user.suspended_at is not None:
+        raise AnytimeError(
+            code="ACCOUNT_SUSPENDED",
+            message="Account access has been suspended by moderation.",
+            status_code=403,
+        )
 
     roles = [UserRole(r.role) for r in user.role_assignments if r.is_active]
     if not roles:
@@ -240,6 +329,8 @@ def login_user(
             status_code=403,
         )
 
+    user.failed_login_attempts = 0
+    user.locked_until = None
     tokens = _issue_session_tokens(
         db,
         user=user,
@@ -247,6 +338,14 @@ def login_user(
         settings=settings,
         user_agent=user_agent,
         ip_address=ip_address,
+    )
+    record_security_event(
+        db,
+        event_type="LOGIN_SUCCESS",
+        severity=SecurityEventSeverity.INFO,
+        user_id=user.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
     )
     db.commit()
     return AuthResponse(tokens=tokens, user=serialize_user_summary(user))
@@ -257,13 +356,51 @@ def refresh_session(
     *,
     payload: RefreshRequest,
     settings: Settings,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
 ) -> AuthResponse:
-    """Rotate refresh token and issue a fresh access token."""
+    """Rotate refresh token atomically with replay/reuse detection."""
+    enforce_rate_limit(
+        scope="auth_refresh",
+        identifier=ip_address or "unknown",
+        limit=settings.auth_rate_limit_per_minute * 2,
+        window_seconds=60,
+        settings=settings,
+        db=db,
+        ip_address=ip_address,
+    )
+    now = datetime.now(UTC)
     token_digest = hash_token(payload.refresh_token)
     session = db.scalar(
-        select(AuthSession).where(AuthSession.refresh_token_hash == token_digest)
+        select(AuthSession)
+        .where(AuthSession.refresh_token_hash == token_digest)
+        .with_for_update()
     )
     if session is None:
+        # Check if an already-rotated refresh token was replayed (token theft indicator).
+        reused_session = db.scalar(
+            select(AuthSession)
+            .where(AuthSession.previous_refresh_token_hash == token_digest)
+            .with_for_update()
+        )
+        if reused_session is not None:
+            reused_session.revoked_at = now
+            reused_session.revoked_reason = "REFRESH_REUSE_DETECTED"
+            record_security_event(
+                db,
+                event_type="REFRESH_REUSE_DETECTED",
+                severity=SecurityEventSeverity.CRITICAL,
+                user_id=reused_session.user_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                details={"session_id": str(reused_session.id)},
+                commit=True,
+            )
+            raise AnytimeError(
+                code="SESSION_REVOKED",
+                message="Refresh token reuse detected. Session has been revoked.",
+                status_code=401,
+            )
         raise AnytimeError(
             code="INVALID_REFRESH_TOKEN",
             message="Refresh token is invalid.",
@@ -275,7 +412,7 @@ def refresh_session(
             message="Session has been revoked.",
             status_code=401,
         )
-    if ensure_utc(session.expires_at) <= datetime.now(UTC):
+    if ensure_utc(session.expires_at) <= now:
         raise AnytimeError(
             code="SESSION_EXPIRED",
             message="Session has expired.",
@@ -297,11 +434,24 @@ def refresh_session(
             message="User account is inactive.",
             status_code=401,
         )
+    if user.suspended_at is not None:
+        raise AnytimeError(
+            code="ACCOUNT_SUSPENDED",
+            message="Account access has been suspended by moderation.",
+            status_code=403,
+        )
 
     roles = [UserRole(r.role) for r in user.role_assignments if r.is_active]
     new_raw_refresh = generate_opaque_token()
+    session.previous_refresh_token_hash = session.refresh_token_hash
     session.refresh_token_hash = hash_token(new_raw_refresh)
     session.active_role = user.active_role
+    session.rotated_at = now
+    session.last_used_at = now
+    if user_agent:
+        session.user_agent = user_agent[:255]
+    if ip_address:
+        session.ip_address = ip_address[:64]
 
     access_token, expires_at = create_access_token(
         user_id=user.id,
@@ -319,6 +469,151 @@ def refresh_session(
             session_id=session.id,
         ),
         user=serialize_user_summary(user),
+    )
+
+
+def list_active_sessions(
+    db: Session,
+    *,
+    auth_ctx: AuthContext,
+) -> list[AuthSessionOut]:
+    """List current and recent sessions owned strictly by the authenticated user."""
+    now = datetime.now(UTC)
+    rows = list(
+        db.scalars(
+            select(AuthSession)
+            .where(AuthSession.user_id == auth_ctx.user.id)
+            .order_by(AuthSession.created_at.desc())
+            .limit(25)
+        ).all()
+    )
+    result: list[AuthSessionOut] = []
+    for sess in rows:
+        if sess.revoked_at is not None and (now - ensure_utc(sess.revoked_at)) > timedelta(days=7):
+            continue
+        result.append(
+            AuthSessionOut(
+                id=sess.id,
+                active_role=UserRole(sess.active_role),
+                user_agent=sess.user_agent,
+                masked_ip=mask_ip_address(sess.ip_address),
+                is_current=sess.id == auth_ctx.session.id,
+                created_at=ensure_utc(sess.created_at),
+                last_used_at=ensure_utc(sess.last_used_at) if sess.last_used_at else None,
+                rotated_at=ensure_utc(sess.rotated_at) if sess.rotated_at else None,
+                expires_at=ensure_utc(sess.expires_at),
+                revoked_at=ensure_utc(sess.revoked_at) if sess.revoked_at else None,
+                revoked_reason=sess.revoked_reason,
+            )
+        )
+    return result
+
+
+def revoke_single_session(
+    db: Session,
+    *,
+    auth_ctx: AuthContext,
+    session_id: UUID,
+) -> None:
+    """Revoke one session belonging strictly to the caller (prevents BOLA/IDOR)."""
+    sess = db.scalar(select(AuthSession).where(AuthSession.id == session_id))
+    if sess is None or sess.user_id != auth_ctx.user.id:
+        raise AnytimeError(
+            code="SESSION_NOT_FOUND",
+            message="Session was not found for this account.",
+            status_code=404,
+        )
+    if sess.revoked_at is None:
+        sess.revoked_at = datetime.now(UTC)
+        sess.revoked_reason = "USER_REVOKED"
+        record_security_event(
+            db,
+            event_type="SESSION_REVOKED",
+            severity=SecurityEventSeverity.INFO,
+            user_id=auth_ctx.user.id,
+            details={"revoked_session_id": str(sess.id)},
+        )
+        db.commit()
+
+
+def revoke_other_sessions(
+    db: Session,
+    *,
+    auth_ctx: AuthContext,
+) -> SessionRevokeAckResponse:
+    """Revoke all other active sessions while keeping the caller's current session active."""
+    now = datetime.now(UTC)
+    others = list(
+        db.scalars(
+            select(AuthSession).where(
+                AuthSession.user_id == auth_ctx.user.id,
+                AuthSession.id != auth_ctx.session.id,
+                AuthSession.revoked_at.is_(None),
+            )
+        ).all()
+    )
+    for sess in others:
+        sess.revoked_at = now
+        sess.revoked_reason = "USER_REVOKED_OTHERS"
+    record_security_event(
+        db,
+        event_type="OTHER_SESSIONS_REVOKED",
+        severity=SecurityEventSeverity.INFO,
+        user_id=auth_ctx.user.id,
+        details={"revoked_count": len(others)},
+    )
+    db.commit()
+    return SessionRevokeAckResponse(
+        revoked_count=len(others),
+        message=f"Signed out from {len(others)} other session(s).",
+    )
+
+
+def change_password(
+    db: Session,
+    *,
+    auth_ctx: AuthContext,
+    payload: ChangePasswordRequest,
+) -> SessionRevokeAckResponse:
+    """Verify current password, update Argon2 hash, and revoke other active sessions."""
+    if not verify_password(payload.current_password, auth_ctx.user.password_hash):
+        record_security_event(
+            db,
+            event_type="PASSWORD_CHANGE_FAILED",
+            severity=SecurityEventSeverity.WARN,
+            user_id=auth_ctx.user.id,
+            commit=True,
+        )
+        raise AnytimeError(
+            code="INVALID_CREDENTIALS",
+            message="Current password is incorrect.",
+            status_code=400,
+        )
+    now = datetime.now(UTC)
+    auth_ctx.user.password_hash = hash_password(payload.new_password)
+    others = list(
+        db.scalars(
+            select(AuthSession).where(
+                AuthSession.user_id == auth_ctx.user.id,
+                AuthSession.id != auth_ctx.session.id,
+                AuthSession.revoked_at.is_(None),
+            )
+        ).all()
+    )
+    for sess in others:
+        sess.revoked_at = now
+        sess.revoked_reason = "PASSWORD_CHANGED"
+    record_security_event(
+        db,
+        event_type="PASSWORD_CHANGED",
+        severity=SecurityEventSeverity.INFO,
+        user_id=auth_ctx.user.id,
+        details={"other_sessions_revoked": len(others)},
+    )
+    db.commit()
+    return SessionRevokeAckResponse(
+        revoked_count=len(others),
+        message="Password updated and other active sessions revoked.",
     )
 
 
@@ -579,6 +874,7 @@ def verify_auth_otp(
     tokens: TokenPair | None = None
     if payload.purpose == AuthOtpPurpose.REGISTRATION_VERIFICATION:
         user.is_verified = True
+        user.email_verified = True
     elif payload.purpose == AuthOtpPurpose.LOGIN_VERIFICATION:
         roles = [UserRole(r.role) for r in user.role_assignments if r.is_active]
         tokens = _issue_session_tokens(

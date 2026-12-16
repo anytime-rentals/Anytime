@@ -1,4 +1,3 @@
-import asyncio
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -9,7 +8,7 @@ from fastapi import WebSocket
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.core.deps import ensure_utc
 from app.core.enums import DeliveryLegStatus, UserRole
 from app.core.exceptions import AnytimeError
@@ -24,6 +23,7 @@ from app.schemas import (
     PartnerLocationUpdateRequest,
     RoutePointOut,
 )
+from app.services.realtime_service import realtime_broker
 
 # Live GPS tracking is strictly scoped to active assigned delivery legs.
 ACTIVE_TRACKING_STATUSES: set[str] = {
@@ -41,11 +41,7 @@ class _WSClientEntry:
 
 
 class TrackingConnectionManager:
-    """In-memory WebSocket connection registry per delivery job ID."""
-
-    def __init__(self) -> None:
-        self._connections: dict[str, list[_WSClientEntry]] = {}
-        self._lock = asyncio.Lock()
+    """Multi-worker WebSocket connection registry backed by Redis Pub/Sub."""
 
     async def register(
         self,
@@ -55,24 +51,23 @@ class TrackingConnectionManager:
         user_id: UUID,
         role: Literal["PARTICIPANT", "PARTNER", "ADMIN"],
     ) -> None:
-        key = str(job_id)
-        async with self._lock:
-            bucket = self._connections.setdefault(key, [])
-            bucket.append(
-                _WSClientEntry(websocket=websocket, user_id=user_id, role=role)
+        settings = get_settings()
+        allowed = await realtime_broker.register(
+            room=f"tracking:{job_id}",
+            websocket=websocket,
+            user_id=user_id,
+            max_connections_per_user=settings.ws_max_connections_per_user,
+            metadata={"role": role},
+        )
+        if not allowed:
+            raise AnytimeError(
+                code="WS_CONNECTION_LIMIT",
+                message="Too many concurrent WebSocket connections.",
+                status_code=429,
             )
 
     async def unregister(self, *, job_id: UUID, websocket: WebSocket) -> None:
-        key = str(job_id)
-        async with self._lock:
-            bucket = self._connections.get(key)
-            if not bucket:
-                return
-            remaining = [entry for entry in bucket if entry.websocket is not websocket]
-            if remaining:
-                self._connections[key] = remaining
-            else:
-                self._connections.pop(key, None)
+        await realtime_broker.unregister(room=f"tracking:{job_id}", websocket=websocket)
 
     async def broadcast_json(
         self,
@@ -81,19 +76,11 @@ class TrackingConnectionManager:
         message: dict,
         exclude_websocket: WebSocket | None = None,
     ) -> None:
-        key = str(job_id)
-        async with self._lock:
-            targets = list(self._connections.get(key, []))
-        dead: list[WebSocket] = []
-        for entry in targets:
-            if exclude_websocket is not None and entry.websocket is exclude_websocket:
-                continue
-            try:
-                await entry.websocket.send_json(message)
-            except Exception:
-                dead.append(entry.websocket)
-        for ws in dead:
-            await self.unregister(job_id=job_id, websocket=ws)
+        await realtime_broker.broadcast_room(
+            room=f"tracking:{job_id}",
+            payload=message,
+            exclude_websocket=exclude_websocket,
+        )
 
     async def revoke_job_connections(
         self,
@@ -102,25 +89,14 @@ class TrackingConnectionManager:
         reason: str,
         only_partner_id: UUID | None = None,
     ) -> None:
-        """Close subscribed or partner WebSockets immediately on stop/reassignment."""
-        key = str(job_id)
-        async with self._lock:
-            targets = list(self._connections.get(key, []))
-        for entry in targets:
-            if only_partner_id is not None and entry.user_id != only_partner_id:
-                continue
-            try:
-                await entry.websocket.send_json(
-                    {
-                        "type": "tracking_stopped",
-                        "job_id": str(job_id),
-                        "reason": reason,
-                    }
-                )
-                await entry.websocket.close(code=4409, reason=reason[:120])
-            except Exception:
-                pass
-            await self.unregister(job_id=job_id, websocket=entry.websocket)
+        """Close subscribed or partner WebSockets immediately across all workers."""
+        await realtime_broker.revoke_room(
+            room=f"tracking:{job_id}",
+            reason=reason,
+            event_type="tracking_stopped",
+            only_user_id=only_partner_id,
+            close_code=4409,
+        )
 
 
 tracking_ws_manager = TrackingConnectionManager()
@@ -132,17 +108,13 @@ def schedule_tracking_revocation(
     reason: str,
     only_partner_id: UUID | None = None,
 ) -> None:
-    """Safely notify/close live WebSockets from synchronous service handlers."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    loop.create_task(
-        tracking_ws_manager.revoke_job_connections(
-            job_id=job_id,
-            reason=reason,
-            only_partner_id=only_partner_id,
-        )
+    """Safely notify/close live WebSockets from synchronous service handlers across workers."""
+    realtime_broker.revoke_room_from_sync(
+        room=f"tracking:{job_id}",
+        reason=reason,
+        event_type="tracking_stopped",
+        only_user_id=only_partner_id,
+        close_code=4409,
     )
 
 
@@ -237,10 +209,10 @@ def authenticate_websocket_user(
         .options(selectinload(User.role_assignments), selectinload(User.delivery_partner_profile))
         .where(User.id == user_id)
     )
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.suspended_at is not None:
         raise AnytimeError(
             code="ACCOUNT_INACTIVE",
-            message="User account is inactive.",
+            message="User account is inactive or suspended.",
             status_code=401,
         )
     roles = {

@@ -38,6 +38,11 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Built S3 SigV4 `StorageProviderProtocol` (`S3MinioStorageProvider` verified against live MinIO + `InMemoryStorageProvider` test double) with private buckets, short-lived signed upload/download URLs, pre-lock delete protection, append-only dispute uploads, explicit missing-evidence exceptions, and expired upload cleanup.
 - Implemented post-rental reviews (`RETURNED` enforcement, reporting, Admin moderation), structured Rental ID disputes (internal admin note isolation), partner transport incident evidence in `apps/delivery`, `EvidenceDisputesPanel` in `apps/web`, and full dispute/moderation governance in `apps/admin`.
 
+## Trust, Communication, Security & Scalability Hardening (Complete)
+- Implemented unified profile dashboard, public/private profile isolation (`/users/[id]`), avatar verification + thumbnails, session management, notification preferences, sanitized data exports, and account deletion requests.
+- Implemented Email/Phone OTP contact verification and private MinIO KYC document verification (`20261216_0010`) with granular Admin permission scopes (`TRUST_MODERATOR`, `SECURITY_AUDITOR`, `OPERATIONS`, `SUPER_ADMIN`).
+- Extended reviews with `DELIVERY_PARTNER` ratings (`timeliness`, `professionalism`, `item_handling`), added delivery-job-scoped WebSocket + REST chat backed by Redis Pub/Sub, unified notification feeds/bells across all apps, brute-force lockout, refresh reuse detection, bounded pooling, observability metrics, backup/restore verification scripts (`scripts/backup_db_minio.sh`, `scripts/restore_verify.sh`), and multi-worker concurrency load testing (`scripts/load_test.py`).
+
 ## M6: Internal Admin Dashboard, Hardening & Release Readiness
 - Build `apps/admin` screens: membership plan manager, delivery partner approvals, dispute adjudication, rental pass & audit log viewer.
 - Add end-to-end integration tests, security review, Docker production build checks, and deployment readiness verification.

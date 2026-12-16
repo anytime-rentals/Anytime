@@ -169,7 +169,12 @@ class RentalReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "rental_reviews"
     __table_args__ = (
-        UniqueConstraint("rental_id", "reviewer_id", name="uq_rental_reviews_rental_reviewer"),
+        UniqueConstraint(
+            "rental_id",
+            "reviewer_id",
+            "reviewee_role",
+            name="uq_rental_reviews_rental_reviewer_role",
+        ),
         CheckConstraint("reviewer_id <> reviewee_id", name="ck_rental_reviews_no_self"),
         CheckConstraint("overall_rating BETWEEN 1 AND 5", name="ck_rental_reviews_overall"),
         CheckConstraint(
@@ -184,6 +189,26 @@ class RentalReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "punctuality_rating IS NULL OR punctuality_rating BETWEEN 1 AND 5",
             name="ck_rental_reviews_punctuality",
         ),
+        CheckConstraint(
+            "accuracy_rating IS NULL OR accuracy_rating BETWEEN 1 AND 5",
+            name="ck_rental_reviews_accuracy",
+        ),
+        CheckConstraint(
+            "item_care_rating IS NULL OR item_care_rating BETWEEN 1 AND 5",
+            name="ck_rental_reviews_item_care",
+        ),
+        CheckConstraint(
+            "timeliness_rating IS NULL OR timeliness_rating BETWEEN 1 AND 5",
+            name="ck_rental_reviews_timeliness",
+        ),
+        CheckConstraint(
+            "professionalism_rating IS NULL OR professionalism_rating BETWEEN 1 AND 5",
+            name="ck_rental_reviews_professionalism",
+        ),
+        CheckConstraint(
+            "item_handling_rating IS NULL OR item_handling_rating BETWEEN 1 AND 5",
+            name="ck_rental_reviews_item_handling",
+        ),
     )
 
     rental_id: Mapped[UUID] = mapped_column(
@@ -191,10 +216,15 @@ class RentalReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    item_id: Mapped[UUID] = mapped_column(
+    item_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("items.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
+    )
+    delivery_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("delivery_jobs.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
     )
     reviewer_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -206,11 +236,23 @@ class RentalReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    reviewer_role: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewer_role: Mapped[str] = mapped_column(String(24), nullable=False)
+    reviewee_role: Mapped[str] = mapped_column(
+        String(24),
+        default="OWNER",
+        server_default="OWNER",
+        index=True,
+        nullable=False,
+    )
     overall_rating: Mapped[int] = mapped_column(Integer, nullable=False)
     condition_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     communication_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     punctuality_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    accuracy_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    item_care_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timeliness_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    professionalism_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    item_handling_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     comment: Mapped[str] = mapped_column(Text, nullable=False)
     moderation_status: Mapped[str] = mapped_column(
         String(24),
@@ -223,6 +265,10 @@ class RentalReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     moderation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    moderated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     reviewer = relationship("User", foreign_keys=[reviewer_id])
     reviewee = relationship("User", foreign_keys=[reviewee_id])

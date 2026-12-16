@@ -1,3 +1,4 @@
+import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -11,6 +12,22 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.main import create_app
+from app.services.redis_service import reset_rate_limits
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit_state() -> Generator[None, None, None]:
+    """Ensure rate-limit buckets do not bleed across isolated tests."""
+    include_redis = os.getenv("RUN_POSTGRES_TESTS") == "1"
+    reset_rate_limits(
+        include_redis=include_redis,
+        settings=get_settings() if include_redis else None,
+    )
+    yield
+    reset_rate_limits(
+        include_redis=include_redis,
+        settings=get_settings() if include_redis else None,
+    )
 
 
 @pytest.fixture
@@ -25,6 +42,7 @@ def test_settings(test_db_path: Path) -> Settings:
     return Settings(
         app_env="test",
         database_url=f"sqlite:///{test_db_path}",
+        redis_url="",
         jwt_secret_key="test-secret-key-for-anytime-m1-suite-123456",
     )
 

@@ -12,6 +12,7 @@ from app.core.enums import (
     DisputeEventType,
     DisputeStatus,
     EvidenceUploadStatus,
+    NotificationCategory,
     RentalEventType,
 )
 from app.core.exceptions import AnytimeError
@@ -27,6 +28,7 @@ from app.models import (
     RentalEvidence,
 )
 from app.modules.evidence_disputes.evidence_service import serialize_evidence
+from app.modules.notifications.service import create_notification
 from app.schemas import (
     AdminDisputeUpdateRequest,
     DisputeAttachEvidenceRequest,
@@ -244,6 +246,16 @@ def create_dispute(
                 "category": payload.category.value,
             },
         )
+    )
+    create_notification(
+        db,
+        user_id=dispute.against_user_id,
+        category=NotificationCategory.DISPUTE_UPDATE,
+        title=f"Dispute Opened ({dispute.dispute_code})",
+        body=f"A dispute was opened on rental {rental.rental_code}.",
+        entity_type="dispute",
+        entity_id=str(dispute.id),
+        dedupe_key=f"dsp_open:{dispute.id}",
     )
     db.commit()
     return serialize_dispute(_load_dispute(db, dispute_id=dispute.id), for_admin=False)
@@ -546,6 +558,16 @@ def admin_update_dispute(
             )
         )
 
+    for uid in (dispute.opened_by_user_id, dispute.against_user_id):
+        create_notification(
+            db,
+            user_id=uid,
+            category=NotificationCategory.DISPUTE_UPDATE,
+            title=f"Dispute Updated ({dispute.dispute_code})",
+            body=f"Dispute {dispute.dispute_code} status is now {dispute.status}.",
+            entity_type="dispute",
+            entity_id=str(dispute.id),
+        )
     db.add(
         AdminAuditLog(
             actor_admin_id=admin_id,

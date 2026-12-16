@@ -32,6 +32,11 @@ Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Co
 | M5-01 | `PRE_HANDOVER`/`POST_RETURN` checkpoints, private S3/MinIO presigned media storage, reviews, disputes & audit trail | Backend / DB | Alembic `20261215_0006` + live PostgreSQL 16 & MinIO S3 SigV4 verified |
 | M5-02 | `EvidenceDisputesPanel` in `apps/web`, partner incident uploads in `apps/delivery` & disputes/moderation in `apps/admin` | Packages / Frontend | Presigned direct uploads, signed previews, moderation & dispute workflows |
 | M5-03 | Post-audit stage-aware per-party checkpoint locking (`DELIVERY` legs) & missing/cancelled evidence hardening | Full-Stack / DB | Alembic `20261215_0007` (`owner_locked_at`, `renter_locked_at`) + all 4 fulfillment mode tests |
+| TCS-01 | Unified profile, reputation, public profile isolation, avatar/thumbnail processing & data export/deletion | Full-Stack / DB | `profile_service.py`, `UnifiedProfilePanel.tsx`, `/users/[id]` |
+| TCS-02 | Identity, email & phone verification + granular `AdminPermissionScope` KYC & chat transcript gating | Backend / Admin | Private MinIO KYC URLs with mandatory logged reason |
+| TCS-03 | Delivery Partner In-App Chat (REST + WS + Redis Pub/Sub), quick replies, XSS/code-leak guard & report/block | Shared / All Apps | `DeliveryChatPanel` across `web` & `delivery`, Admin chat moderation |
+| TCS-04 | Unified Notifications, security hardening (lockout, refresh reuse detection, magic bytes, headers) & retention | Full-Stack | `NotificationBellMenu`, `SecurityTelemetryMiddleware`, retention purge |
+| TCS-05 | Bounded DB pool, Redis TTL caching, health readiness, observability metrics, backup/restore drill & load test | Backend / Infra | Verified against live PG16 + Redis + MinIO (500 concurrent WSs, 100+ users, 0% err) |
 
 ---
 

@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -27,17 +27,33 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://localhost:3001",
         "http://localhost:3002",
+        "http://localhost:3003",
     ]
 
     database_url: str = (
         "postgresql+psycopg://anytime:anytime_dev_password@localhost:5432/anytime_db"
     )
+    db_pool_size: int = 20
+    db_max_overflow: int = 20
+    db_pool_timeout_seconds: int = 15
+    db_pool_recycle_seconds: int = 1800
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret_key: str = "replace-with-a-strong-32-char-secret-key"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 14
+    max_request_body_bytes: int = 26214400
+    login_rate_limit_per_minute: int = 15
+    login_lockout_threshold: int = 5
+    login_lockout_minutes: int = 15
+    auth_rate_limit_per_minute: int = 20
+    chat_rate_limit_per_minute: int = 45
+    chat_retention_days: int = 30
+    notification_retention_days: int = 90
+    kyc_retention_days: int = 90
+    ws_max_connections_per_user: int = 10
+    ws_max_payload_bytes: int = 8192
     otp_expiry_seconds: int = 300
     otp_length: int = 6
     otp_max_attempts: int = 5
@@ -81,6 +97,20 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        env = self.app_env.lower().strip()
+        if env in ("production", "staging"):
+            if "replace-with" in self.jwt_secret_key or len(self.jwt_secret_key) < 32:
+                raise ValueError(
+                    "Strong JWT_SECRET_KEY (>=32 chars) is required in production/staging."
+                )
+            if self.storage_secret_key == "minioadmin":
+                raise ValueError(
+                    "Default STORAGE_SECRET_KEY is not allowed in production/staging."
+                )
+        return self
 
 
 @lru_cache

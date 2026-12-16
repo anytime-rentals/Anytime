@@ -146,7 +146,7 @@ def _upload_and_confirm_evidence(
     media_type: str = "IMAGE",
     mime_type: str = "image/jpeg",
     filename: str = "../secret/photo.jpg",
-    payload_bytes: bytes = b"jpeg-binary-sample-data",
+    payload_bytes: bytes = b"\xff\xd8\xff\xe0jpeg-binary-sample-data",
     is_append_only: bool = False,
     dispute_id: str | None = None,
 ) -> dict:
@@ -330,6 +330,7 @@ def test_evidence_checkpoints_validation_locking_cleanup_and_authz(
         settings=test_settings,
         filename="renter_check.png",
         mime_type="image/png",
+        payload_bytes=b"\x89PNG\r\n\x1a\npng-binary-sample",
     )
     assert ev_renter["submitter_role"] == "RENTER"
 
@@ -604,7 +605,9 @@ def test_delivery_partner_incident_evidence_privacy_isolation(
     assert presign_p.status_code == 201
     p_data = presign_p.json()
     get_storage_provider(test_settings).put_object_bytes(
-        object_key=p_data["object_key"], content=b"x" * 120, content_type="image/jpeg"
+        object_key=p_data["object_key"],
+        content=b"\xff\xd8\xff\xe0" + b"x" * 116,
+        content_type="image/jpeg",
     )
     client.post(
         f"/api/v1/evidence/{p_data['evidence_id']}/confirm",
@@ -1364,7 +1367,9 @@ def test_missing_evidence_exceptions_failures_incidents_and_cancellation(
         },
     ).json()
     get_storage_provider(test_settings).put_object_bytes(
-        object_key=p_inc["object_key"], content=b"x" * 100, content_type="image/jpeg"
+        object_key=p_inc["object_key"],
+        content=b"\xff\xd8\xff\xe0" + b"x" * 96,
+        content_type="image/jpeg",
     )
     assert (
         client.post(

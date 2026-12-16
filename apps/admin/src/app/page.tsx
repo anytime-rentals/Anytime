@@ -22,6 +22,9 @@ import {
   EmptyState,
   Input,
   LayoutGridIcon,
+  LockIcon,
+  MessageSquareIcon,
+  NotificationBellMenu,
   PackageIcon,
   PlusIcon,
   ProtectedAuthShell,
@@ -56,6 +59,7 @@ import type {
   ReviewReport,
 } from "@anytime/shared-types";
 import { AdminOverviewCharts } from "../components/AdminOverviewCharts";
+import { AdminTrustSecurityPanel } from "../components/AdminTrustSecurityPanel";
 
 type AdminTab =
   | "OVERVIEW"
@@ -64,6 +68,9 @@ type AdminTab =
   | "CATEGORIES"
   | "CATALOG"
   | "DISPUTES_MODERATION"
+  | "VERIFICATIONS"
+  | "CHAT_REPORTS"
+  | "SECURITY_OBS"
   | "USERS"
   | "PRICING"
   | "PLANS";
@@ -547,6 +554,21 @@ function AdminDashboard() {
           icon: <ShieldCheckIcon size={15} />,
         },
         {
+          key: "VERIFICATIONS",
+          label: "Verifications (KYC)",
+          icon: <ShieldCheckIcon size={15} />,
+        },
+        {
+          key: "CHAT_REPORTS",
+          label: "Chat Moderation",
+          icon: <MessageSquareIcon size={15} />,
+        },
+        {
+          key: "SECURITY_OBS",
+          label: "Security & Metrics",
+          icon: <LockIcon size={15} />,
+        },
+        {
           key: "USERS",
           label: "Users & Partners",
           count: users.length,
@@ -652,13 +674,19 @@ function AdminDashboard() {
               controls
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadAdminData()}
-          >
-            <RefreshIcon size={14} /> Refresh Data
-          </Button>
+          <div className="flex items-center gap-2">
+            <NotificationBellMenu
+              client={client}
+              onNavigate={() => setTab("DISPUTES_MODERATION")}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadAdminData()}
+            >
+              <RefreshIcon size={14} /> Refresh Data
+            </Button>
+          </div>
         </div>
 
         {notice && <Alert tone="success">{notice}</Alert>}
@@ -2151,24 +2179,48 @@ function AdminDashboard() {
                       key: "action",
                       header: "Controls",
                       align: "right",
-                      render: (u) =>
-                        u.roles.includes("DELIVERY_PARTNER") ? (
-                          <Button
-                            size="sm"
-                            variant={
-                              selectedPartnerUser?.id === u.id
-                                ? "primary"
-                                : "outline"
-                            }
-                            onClick={() => setSelectedUserId(u.id)}
-                          >
-                            Review Partner
-                          </Button>
-                        ) : (
-                          <span className="text-[11px] text-[#737373]">
-                            Standard
-                          </span>
-                        ),
+                      render: (u) => (
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {u.roles.includes("DELIVERY_PARTNER") && (
+                            <Button
+                              size="sm"
+                              variant={
+                                selectedPartnerUser?.id === u.id
+                                  ? "primary"
+                                  : "outline"
+                              }
+                              onClick={() => setSelectedUserId(u.id)}
+                            >
+                              Review Partner
+                            </Button>
+                          )}
+                          {!u.roles.includes("ADMIN") && (
+                            <Button
+                              size="sm"
+                              variant={u.is_active ? "danger" : "outline"}
+                              onClick={() =>
+                                void client
+                                  .suspendAdminUser(
+                                    u.id,
+                                    u.is_active,
+                                    u.is_active
+                                      ? "Suspended by Trust Admin"
+                                      : "Reinstated by Trust Admin",
+                                  )
+                                  .then(() => {
+                                    setNotice("Account status updated.");
+                                    return loadAdminData();
+                                  })
+                                  .catch((e) =>
+                                    setError(e instanceof Error ? e.message : "Failed"),
+                                  )
+                              }
+                            >
+                              {u.is_active ? "Suspend" : "Reinstate"}
+                            </Button>
+                          )}
+                        </div>
+                      ),
                     },
                   ]}
                 />
@@ -2273,6 +2325,10 @@ function AdminDashboard() {
                   )}
               </div>
             )}
+
+            {tab === "VERIFICATIONS" && <AdminTrustSecurityPanel mode="VERIFICATIONS" />}
+            {tab === "CHAT_REPORTS" && <AdminTrustSecurityPanel mode="CHAT_REPORTS" />}
+            {tab === "SECURITY_OBS" && <AdminTrustSecurityPanel mode="SECURITY_OBS" />}
           </>
         )}
       </div>

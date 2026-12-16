@@ -348,6 +348,27 @@ export const ActivityIcon = createIcon(
   <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
 );
 
+export const BellIcon = createIcon(
+  <>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+  </>,
+);
+
+export const LockIcon = createIcon(
+  <>
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </>,
+);
+
+export const SendIcon = createIcon(
+  <>
+    <line x1="22" x2="11" y1="2" y2="13" />
+    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+  </>,
+);
+
 export function CategoryIcon({
   name,
   size = 18,

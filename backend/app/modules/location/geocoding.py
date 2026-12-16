@@ -7,6 +7,7 @@ import httpx
 from app.config import Settings
 from app.core.exceptions import AnytimeError
 from app.schemas import GeocodeResponseOut, GeocodeResultOut
+from app.services.redis_service import cache_get_json, cache_set_json
 
 
 class GeocodingProviderProtocol(Protocol):
@@ -111,9 +112,14 @@ class NominatimGeocodingProvider:
         bounded_limit = max(1, min(limit, 5))
         normalized_city = " ".join((city or "").strip().lower().split())
         cache_key = (cleaned_query.lower(), normalized_city, bounded_limit)
+        redis_key = f"geocode:{cache_key[0]}:{cache_key[1]}:{cache_key[2]}"
         now = time.monotonic()
 
         cached = _shared_nominatim_state.get_cached(cache_key, now=now)
+        if cached is None:
+            redis_cached = cache_get_json(redis_key, settings=self.settings)
+            if isinstance(redis_cached, list):
+                cached = [GeocodeResultOut.model_validate(item) for item in redis_cached]
         if cached is not None:
             return GeocodeResponseOut(
                 query=cleaned_query,
@@ -199,11 +205,18 @@ class NominatimGeocodingProvider:
                     )
                 )
 
+        ttl = max(60, self.settings.nominatim_cache_ttl_seconds)
         _shared_nominatim_state.put_cached(
             cache_key,
             results,
-            ttl_seconds=max(60, self.settings.nominatim_cache_ttl_seconds),
+            ttl_seconds=ttl,
             now=time.monotonic(),
+        )
+        cache_set_json(
+            redis_key,
+            [r.model_dump(mode="json") for r in results],
+            ttl_seconds=ttl,
+            settings=self.settings,
         )
         return GeocodeResponseOut(
             query=cleaned_query,
