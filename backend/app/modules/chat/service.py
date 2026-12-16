@@ -66,10 +66,13 @@ QUICK_REPLIES = [
     "Delivered — please inspect and confirm in app.",
 ]
 
-_SCRIPT_OR_TAG_RE = re.compile(r"<\s*/?\s*(script|iframe|object|embed|svg|style)[^>]*>", re.I)
+_SCRIPT_OR_TAG_RE = re.compile(
+    r"(?:<\s*/?\s*(?:script|iframe|object|embed|svg|style|img|video|audio|link|meta)\b|\bon[a-z]+\s*=|javascript\s*:|data\s*:\s*text/html)",
+    re.I,
+)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _HANDOVER_OR_OTP_LEAK_RE = re.compile(
-    r"\b(otp|handover\s*code|verification\s*code)\b[^0-9]{0,12}\b\d{4,6}\b",
+    r"\b(?:otp|handover(?:\s+code)?|verification\s+code|passcode|(?:pickup|return|delivery|security|secret)\s+code|code\s*[:=\-]|pin\s*[:=\-])[^0-9]{0,10}\b\d{4,6}\b",
     re.I,
 )
 

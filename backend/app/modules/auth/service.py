@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.core.deps import AuthContext, ensure_utc
 from app.core.enums import (
     AuthOtpPurpose,
@@ -242,6 +242,18 @@ def login_user(
 ) -> AuthResponse:
     """Verify email/password with brute-force lockout protection and rate limiting."""
     normalized_email = payload.email.strip().lower()
+    enforce_rate_limit(
+        scope="auth_login_ip",
+        identifier=ip_address or "unknown",
+        limit=max(
+            settings.login_rate_limit_per_minute * 2,
+            settings.auth_rate_limit_per_minute * 2,
+        ),
+        window_seconds=60,
+        settings=settings,
+        db=db,
+        ip_address=ip_address,
+    )
     enforce_rate_limit(
         scope="auth_login",
         identifier=f"{ip_address or 'unknown'}:{normalized_email}",
@@ -645,9 +657,30 @@ def create_password_reset_token(
     db: Session,
     *,
     payload: PasswordResetRequest,
+    settings: Settings | None = None,
+    ip_address: str | None = None,
 ) -> str | None:
     """Create a password reset token record if the email exists; return raw token for dispatch."""
     normalized_email = payload.email.strip().lower()
+    resolved_settings = settings or get_settings()
+    enforce_rate_limit(
+        scope="auth_pw_reset_ip",
+        identifier=ip_address or "unknown",
+        limit=max(resolved_settings.auth_rate_limit_per_minute, 1),
+        window_seconds=300,
+        settings=resolved_settings,
+        db=db,
+        ip_address=ip_address,
+    )
+    enforce_rate_limit(
+        scope="auth_pw_reset",
+        identifier=f"{ip_address or 'unknown'}:{normalized_email}",
+        limit=max(resolved_settings.login_rate_limit_per_minute, 1),
+        window_seconds=300,
+        settings=resolved_settings,
+        db=db,
+        ip_address=ip_address,
+    )
     user = db.scalar(select(User).where(User.email == normalized_email, User.is_active.is_(True)))
     if user is None:
         return None

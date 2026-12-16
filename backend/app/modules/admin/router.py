@@ -132,6 +132,7 @@ from app.schemas import (
     UserVerificationOut,
 )
 from app.services.observability import observability, redact_sensitive_dict
+from app.services.redis_service import cache_delete
 from app.services.storage import StorageProviderProtocol
 
 router = APIRouter(
@@ -207,7 +208,16 @@ def get_admin_overview(
 @router.get("/users", response_model=list[AdminUserOut])
 def list_admin_users(
     db: Annotated[Session, Depends(get_db)],
-    _auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
 ) -> list[AdminUserOut]:
     """List registered accounts, roles, and partner approval statuses."""
     users = list(
@@ -755,6 +765,15 @@ def update_admin_delivery_complaint(
 
 @router.get("/audit-logs", response_model=list[AdminAuditLogOut])
 def list_admin_audit_logs(
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[AdminAuditLogOut]:
     """List recent administrative audit trail records."""
@@ -919,6 +938,16 @@ def patch_admin_moderate_review(
 
 @router.get("/disputes", response_model=list[AdminDisputeOut])
 def list_admin_disputes(
+    _auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
     status_filter: Annotated[DisputeStatus | None, Query(alias="status")] = None,
     category: Annotated[DisputeCategory | None, Query()] = None,
@@ -933,7 +962,16 @@ def list_admin_disputes(
 @router.get("/disputes/{dispute_id}", response_model=AdminDisputeOut)
 def get_admin_dispute(
     dispute_id: UUID,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminDisputeOut:
     """Inspect full dispute record, evidence, and internal admin notes."""
@@ -946,7 +984,16 @@ def get_admin_dispute(
 def patch_admin_dispute(
     dispute_id: UUID,
     payload: AdminDisputeUpdateRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminDisputeOut:
     """Assign, request info, update status, resolve/reject/close a dispute."""
@@ -964,7 +1011,16 @@ def patch_admin_dispute(
 def post_admin_dispute_message(
     dispute_id: UUID,
     payload: DisputeMessageCreateRequest,
-    auth_ctx: Annotated[AuthContext, Depends(require_roles(UserRole.ADMIN))],
+    auth_ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_admin_scopes(
+                AdminPermissionScope.TRUST_MODERATOR,
+                AdminPermissionScope.SECURITY_AUDITOR,
+                AdminPermissionScope.SUPER_ADMIN,
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminDisputeOut:
     """Post a participant-visible message or internal admin note on a dispute."""
@@ -1228,6 +1284,7 @@ def post_suspend_or_unsuspend_user(
         details={"admin_id": str(auth_ctx.user.id), "reason": payload.reason.strip()},
     )
     db.commit()
+    cache_delete(f"public_profile:{target.id}")
     return {
         "user_id": str(target.id),
         "suspended": payload.suspended,

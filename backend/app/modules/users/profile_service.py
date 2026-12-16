@@ -53,6 +53,7 @@ from app.services.redis_service import cache_delete, cache_get_json, cache_set_j
 from app.services.storage import (
     StorageProviderProtocol,
     generate_image_thumbnail,
+    strip_image_exif,
     validate_image_bytes,
 )
 
@@ -444,12 +445,13 @@ def upload_user_avatar(
     file_uuid = uuid4()
     obj_key = f"avatars/{auth_ctx.user.id}/{file_uuid}{ext}"
     thumb_key = f"avatars/{auth_ctx.user.id}/{file_uuid}_thumb.jpg"
-    thumb_bytes = generate_image_thumbnail(content, max_size=(320, 320))
+    sanitized_content = strip_image_exif(content, normalized_mime=normalized_mime)
+    thumb_bytes = generate_image_thumbnail(sanitized_content, max_size=(320, 320))
 
     storage.ensure_private_bucket()
     storage.put_object_bytes(
         object_key=obj_key,
-        content=content,
+        content=sanitized_content,
         content_type=normalized_mime,
     )
     storage.put_object_bytes(
@@ -706,6 +708,7 @@ def request_account_deletion(
         details={"reason": payload.reason.strip()},
     )
     db.commit()
+    cache_delete(f"public_profile:{user.id}")
     return AccountDeletionOut(
         deletion_requested_at=now,
         status="REQUESTED",

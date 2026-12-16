@@ -108,8 +108,6 @@ def update_current_user_profile(
             "bio",
             "city",
             "neighborhood",
-            "avatar_url",
-            "avatar_thumb_url",
             "preferred_city",
             "preferred_lat",
             "preferred_lng",

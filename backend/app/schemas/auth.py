@@ -32,8 +32,6 @@ class UserProfileUpdateRequest(BaseModel):
     bio: str | None = Field(default=None, max_length=1000)
     city: str | None = Field(default=None, max_length=100)
     neighborhood: str | None = Field(default=None, max_length=100)
-    avatar_url: str | None = Field(default=None, max_length=500)
-    avatar_thumb_url: str | None = Field(default=None, max_length=500)
     preferred_city: str | None = Field(default=None, max_length=100)
     preferred_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     preferred_lng: float | None = Field(default=None, ge=-180.0, le=180.0)

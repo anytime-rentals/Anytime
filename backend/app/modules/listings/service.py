@@ -28,7 +28,11 @@ from app.schemas import (
     ItemOwnerOut,
     ItemUpdateRequest,
 )
-from app.services.storage import StorageProviderProtocol, generate_image_thumbnail
+from app.services.storage import (
+    StorageProviderProtocol,
+    generate_image_thumbnail,
+    strip_image_exif,
+)
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -541,15 +545,20 @@ def upload_listing_photo(
     ext, normalized_mime = _validate_image_magic_bytes(content, content_type)
     file_uuid = uuid4()
     object_key = f"items/catalog/{owner_id}/{file_uuid}{ext}"
+    upload_bytes = content
+    try:
+        upload_bytes = strip_image_exif(content, normalized_mime=normalized_mime)
+    except Exception:
+        pass
     storage.ensure_private_bucket()
     storage.put_object_bytes(
         object_key=object_key,
-        content=content,
+        content=upload_bytes,
         content_type=normalized_mime,
     )
     # Generate optimized thumbnail variant when full Pillow-decodable image bytes are supplied.
     try:
-        thumb_bytes = generate_image_thumbnail(content, max_size=(480, 480))
+        thumb_bytes = generate_image_thumbnail(upload_bytes, max_size=(480, 480))
         thumb_key = f"items/catalog/{owner_id}/{file_uuid}_thumb.jpg"
         storage.put_object_bytes(
             object_key=thumb_key,

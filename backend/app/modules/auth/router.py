@@ -177,10 +177,17 @@ def post_change_password(
 @router.post("/password-reset/request", response_model=PasswordResetAckResponse)
 def post_password_reset_request(
     payload: PasswordResetRequest,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PasswordResetAckResponse:
     """Initiate password reset flow without leaking account existence."""
-    create_password_reset_token(db, payload=payload)
+    create_password_reset_token(
+        db,
+        payload=payload,
+        settings=settings,
+        ip_address=request.client.host if request.client else None,
+    )
     return PasswordResetAckResponse(
         message="If an active account matches that email, a reset link has been prepared."
     )

@@ -7,7 +7,7 @@ from typing import Protocol
 from urllib.parse import quote, urlparse
 
 import httpx
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import Settings
 from app.core.exceptions import AnytimeError
@@ -87,10 +87,47 @@ def generate_image_thumbnail(
 ) -> bytes:
     """Generate a stripped, orientation-safe JPEG thumbnail for listing/profile cards."""
     with Image.open(io.BytesIO(content)) as img:
-        rgb = img.convert("RGB")
+        oriented = ImageOps.exif_transpose(img)
+        rgb = oriented.convert("RGB")
         rgb.thumbnail(max_size)
         buf = io.BytesIO()
         rgb.save(buf, format="JPEG", quality=82, optimize=True)
+        return buf.getvalue()
+
+
+def strip_image_exif(content: bytes, *, normalized_mime: str | None = None) -> bytes:
+    """Re-encode image without EXIF/GPS metadata while applying safe orientation."""
+    with Image.open(io.BytesIO(content)) as img:
+        fmt = (img.format or "").upper()
+        oriented = ImageOps.exif_transpose(img)
+        target_fmt = fmt
+        if normalized_mime == "image/jpeg":
+            target_fmt = "JPEG"
+        elif normalized_mime == "image/png":
+            target_fmt = "PNG"
+        elif normalized_mime == "image/webp":
+            target_fmt = "WEBP"
+        if target_fmt not in {"JPEG", "PNG", "WEBP"}:
+            target_fmt = "JPEG"
+
+        buf = io.BytesIO()
+        if target_fmt == "JPEG":
+            clean = oriented.convert("RGB")
+            clean.save(buf, format="JPEG", quality=90, optimize=True)
+        elif target_fmt == "PNG":
+            clean = (
+                oriented.convert("RGBA")
+                if oriented.mode in {"RGBA", "LA", "P"}
+                else oriented.convert("RGB")
+            )
+            clean.save(buf, format="PNG", optimize=True)
+        else:
+            clean = (
+                oriented.convert("RGBA")
+                if "A" in oriented.getbands()
+                else oriented.convert("RGB")
+            )
+            clean.save(buf, format="WEBP", quality=90)
         return buf.getvalue()
 
 

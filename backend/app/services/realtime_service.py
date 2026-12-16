@@ -45,7 +45,25 @@ class RedisRealtimeBroker:
         self._loop_locks: dict[int, asyncio.Lock] = {}
         self._listener_task: asyncio.Task[None] | None = None
         self._listener_loop_id: int | None = None
+        self._main_loop: asyncio.AbstractEventLoop | None = None
         self._stop_event: asyncio.Event | None = None
+
+    def _schedule_from_sync(self, coro: Any) -> None:
+        """Dispatch async room actions even when called from sync AnyIO worker threads."""
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(coro)
+            return
+        except RuntimeError:
+            pass
+        main_loop = self._main_loop
+        if main_loop is not None and not main_loop.is_closed():
+            try:
+                asyncio.run_coroutine_threadsafe(coro, main_loop)
+                return
+            except RuntimeError:
+                pass
+        coro.close()
 
     def _lock_for_loop(self) -> asyncio.Lock:
         loop_id = id(asyncio.get_running_loop())
@@ -57,7 +75,9 @@ class RedisRealtimeBroker:
 
     async def start_listener(self, settings: Settings | None = None) -> None:
         """Start background Redis pattern subscription loop for cross-worker fan-out."""
-        loop_id = id(asyncio.get_running_loop())
+        running_loop = asyncio.get_running_loop()
+        self._main_loop = running_loop
+        loop_id = id(running_loop)
         if (
             self._listener_task is not None
             and not self._listener_task.done()
@@ -73,7 +93,8 @@ class RedisRealtimeBroker:
         self._listener_task = asyncio.create_task(self._pubsub_loop(resolved))
 
     async def stop_listener(self) -> None:
-        loop_id = id(asyncio.get_running_loop())
+        running_loop = asyncio.get_running_loop()
+        loop_id = id(running_loop)
         if self._stop_event is not None:
             self._stop_event.set()
         if self._listener_task is not None:
@@ -85,6 +106,8 @@ class RedisRealtimeBroker:
                     pass
             self._listener_task = None
             self._listener_loop_id = None
+        if self._main_loop is running_loop:
+            self._main_loop = None
         self._rooms.clear()
         self._user_counts.clear()
 
@@ -290,13 +313,9 @@ class RedisRealtimeBroker:
             },
             settings=settings,
         )
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(
-                self._dispatch_local(room=room, payload=payload, sent_ts=time.perf_counter())
-            )
-        except RuntimeError:
-            pass
+        self._schedule_from_sync(
+            self._dispatch_local(room=room, payload=payload, sent_ts=time.perf_counter())
+        )
 
     async def revoke_room(
         self,
@@ -353,19 +372,15 @@ class RedisRealtimeBroker:
             },
             settings=settings,
         )
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(
-                self._revoke_local(
-                    room=room,
-                    reason=reason,
-                    event_type=event_type,
-                    only_user_id=only_user_id,
-                    close_code=close_code,
-                )
+        self._schedule_from_sync(
+            self._revoke_local(
+                room=room,
+                reason=reason,
+                event_type=event_type,
+                only_user_id=only_user_id,
+                close_code=close_code,
             )
-        except RuntimeError:
-            pass
+        )
 
 
 realtime_broker = RedisRealtimeBroker()
