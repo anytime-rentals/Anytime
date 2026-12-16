@@ -279,7 +279,7 @@ export function DiscoveryPanel({
       </div>
 
       {/* Search & Filter Command Bar */}
-      <section className="space-y-3.5 rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-xs">
+      <section className="relative z-10 space-y-3.5 rounded-2xl border border-[#EAEAEA] bg-white p-4 shadow-xs">
         <form onSubmit={handleSearchSubmit} className="grid gap-3 md:grid-cols-12">
           <div className="md:col-span-5">
             <Input
@@ -595,16 +595,16 @@ export function DiscoveryPanel({
         <div
           className={
             viewMode === "SPLIT"
-              ? "grid items-start gap-6 lg:grid-cols-12"
-              : "space-y-4"
+              ? "relative z-0 grid items-start gap-6 lg:grid-cols-12"
+              : "relative z-0 space-y-4"
           }
         >
           {viewMode !== "MAP" && (
             <div
               className={
                 viewMode === "SPLIT"
-                  ? "grid gap-4 sm:grid-cols-2 lg:col-span-7 xl:grid-cols-3"
-                  : "grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
+                  ? "grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-7 xl:grid-cols-3"
+                  : "grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
               }
             >
               {items.map((item) => (
@@ -622,8 +622,8 @@ export function DiscoveryPanel({
             <div
               className={
                 viewMode === "SPLIT"
-                  ? "space-y-3 lg:sticky lg:top-24 lg:col-span-5"
-                  : "space-y-3"
+                  ? "min-w-0 space-y-3 lg:sticky lg:top-24 lg:col-span-5"
+                  : "min-w-0 space-y-3"
               }
             >
               <Card
@@ -631,6 +631,7 @@ export function DiscoveryPanel({
                 subtitle="Select any marker pin to preview rate, photo, and open item"
               >
                 <AnytimeMap
+                  key={`discovery-map-${viewMode}`}
                   tileUrl={mapConfig?.map_tile_url}
                   attribution={mapConfig?.map_attribution}
                   center={

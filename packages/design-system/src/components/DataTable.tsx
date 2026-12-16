@@ -93,12 +93,12 @@ export function DataTable<T>({
   const showToolbar = Boolean(onSearchChange || filterSlot || toolbarExtra);
 
   return (
-    <div className="rounded-xl border border-[#EAEAEA] bg-white">
+    <div className="w-full max-w-full overflow-hidden rounded-xl border border-[#EAEAEA] bg-white">
       {showToolbar && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
             {onSearchChange && (
-              <div className="relative min-w-[220px] flex-1 max-w-md">
+              <div className="relative w-full min-w-0 flex-1 sm:min-w-[220px] sm:max-w-md">
                 <SearchIcon
                   size={14}
                   className="pointer-events-none absolute left-3 top-2.5 text-[#737373]"
@@ -130,7 +130,7 @@ export function DataTable<T>({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#EAEAEA] text-[11px] font-semibold uppercase tracking-wider text-[#737373]">

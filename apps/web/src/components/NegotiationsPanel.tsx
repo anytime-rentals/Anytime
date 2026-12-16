@@ -218,7 +218,7 @@ export function NegotiationsPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#EAEAEA] bg-white p-1 shadow-xs">
+          <div className="flex flex-wrap rounded-xl border border-[#EAEAEA] bg-white p-1 shadow-xs">
             {(
               [
                 { key: "incoming", label: "Incoming (Owner)" },
@@ -266,7 +266,7 @@ export function NegotiationsPanel({
         />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-12">
-          <div className="space-y-2.5 lg:col-span-4">
+          <div className="min-w-0 space-y-2.5 lg:col-span-4">
             {negotiations.map((neg) => {
               const latest =
                 neg.offers.find((o) => o.id === neg.current_offer_id) ??
@@ -320,7 +320,7 @@ export function NegotiationsPanel({
           </div>
 
           {selected && (
-            <div className="space-y-4 lg:col-span-8">
+            <div className="min-w-0 space-y-4 lg:col-span-8">
               <Card
                 title={selected.item_title}
                 subtitle={`Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}

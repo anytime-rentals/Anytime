@@ -397,7 +397,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
         />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-12">
-          <div className="space-y-2.5 lg:col-span-4">
+          <div className="min-w-0 space-y-2.5 lg:col-span-4">
             {rentals.map((rental) => {
               const isSelected = selected?.id === rental.id;
               return (
@@ -447,7 +447,7 @@ export function RentalsPanel({ initialRentalId }: RentalsPanelProps) {
           </div>
 
           {selected && (
-            <div className="space-y-5 lg:col-span-8">
+            <div className="min-w-0 space-y-5 lg:col-span-8">
               <Card
                 title={`Rental ${selected.rental_code}`}
                 subtitle={`${selected.item_title_snapshot} • Owner: ${selected.owner_name} • Renter: ${selected.renter_name}`}

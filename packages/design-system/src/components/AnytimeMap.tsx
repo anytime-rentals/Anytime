@@ -339,6 +339,15 @@ export function AnytimeMap({
     zoom,
   ]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const rafId = requestAnimationFrame(() => {
+      map.resize();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [heightClassName]);
+
   if (mapError) {
     return (
       <div className="rounded-xl border border-[#EAEAEA] bg-[#FFF9E8] p-4 text-xs text-[#737373]">
@@ -352,10 +361,10 @@ export function AnytimeMap({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-card">
+    <div className="relative overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white shadow-card">
       <div
         ref={containerRef}
-        className={`w-full ${heightClassName} ${
+        className={`relative w-full overflow-hidden ${heightClassName} ${
           onSelectLocation ? "cursor-crosshair" : ""
         }`}
         aria-label="OpenStreetMap interactive map"

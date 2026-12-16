@@ -572,8 +572,8 @@ function AdminDashboard() {
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      {/* Left SaaS Sidebar Rail (Desktop) + Horizontal Pills (Mobile/Tablet) */}
-      <aside className="lg:sticky lg:top-20 lg:w-60 lg:shrink-0">
+      {/* Left SaaS Sidebar Rail (Desktop) + Responsive Wrap Pills (Mobile/Tablet) */}
+      <aside className="min-w-0 lg:sticky lg:top-20 lg:w-60 lg:shrink-0">
         <nav
           aria-label="Admin Sidebar Navigation"
           className="hidden space-y-5 rounded-xl border border-[#EAEAEA] bg-white p-3.5 lg:block"
@@ -620,7 +620,7 @@ function AdminDashboard() {
 
         <nav
           aria-label="Admin Mobile Navigation"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#EAEAEA] bg-white p-1.5 lg:hidden"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#EAEAEA] bg-white p-2 lg:hidden"
         >
           {flatNavItems.map((item) => (
             <button

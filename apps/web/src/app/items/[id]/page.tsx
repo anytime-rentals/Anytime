@@ -209,28 +209,28 @@ export default function ProductDetailPage() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#FFF9E8] text-[#242424]">
+    <div className="min-h-screen overflow-x-clip bg-[#FFF9E8] text-[#242424]">
       <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-4">
-            <Link href="/">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+            <Link href="/" className="shrink-0">
               <AnytimeLogo size="sm" />
             </Link>
             <Link
               href="/?tab=DISCOVERY"
-              className="rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] px-3 py-1.5 text-xs font-semibold text-[#242424] hover:border-[#D99B00]"
+              className="shrink-0 rounded-lg border border-[#EAEAEA] bg-[#FFF9E8] px-2.5 py-1.5 text-xs font-semibold text-[#242424] hover:border-[#D99B00] sm:px-3"
             >
-              ← Back to Discovery
+              ← <span className="hidden sm:inline">Back to </span>Discovery
             </Link>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {user ? (
               <>
                 <Link
                   href="/?tab=RENTALS"
-                  className="rounded-xl border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-semibold text-[#242424] hover:bg-[#FFF9E8]"
+                  className="rounded-xl border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#242424] hover:bg-[#FFF9E8] sm:px-3"
                 >
-                  My Rentals
+                  Rentals
                 </Link>
                 <Button
                   variant="secondary"
@@ -280,7 +280,7 @@ export default function ProductDetailPage() {
           <>
             <div className="grid items-start gap-8 lg:grid-cols-12">
               {/* Left Column: Gallery, Details, Attributes, Map, Reviews */}
-              <div className="space-y-6 lg:col-span-7">
+              <div className="min-w-0 space-y-6 lg:col-span-7">
                 <nav
                   aria-label="Breadcrumb"
                   className="flex flex-wrap items-center gap-1.5 text-xs text-[#737373]"
@@ -544,7 +544,7 @@ export default function ProductDetailPage() {
               </div>
 
               {/* Right Column: Sticky Pricing & Request Rental Builder */}
-              <div className="lg:sticky lg:top-24 lg:col-span-5">
+              <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-5">
                 <Card>
                   <div className="flex items-baseline justify-between border-b border-[#EAEAEA] pb-4">
                     <div>

@@ -462,7 +462,7 @@ function DeliveryPartnerDashboard() {
       {/* Dispatch Navigation Bar */}
       <nav
         aria-label="Partner Dispatch Sections"
-        className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#EAEAEA] bg-white p-1.5"
+        className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#EAEAEA] bg-white p-1.5 sm:flex sm:flex-wrap sm:items-center"
       >
         {(
           [
@@ -665,7 +665,7 @@ function DeliveryPartnerDashboard() {
           ) : (
             <div className="grid items-start gap-5 lg:grid-cols-12">
               {/* Left Column: Queue Switcher */}
-              <div className="space-y-2.5 lg:col-span-4">
+              <div className="min-w-0 space-y-2.5 lg:col-span-4">
                 <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#737373]">
                   Your Assigned Queue ({myJobs.length})
                 </p>
@@ -719,7 +719,7 @@ function DeliveryPartnerDashboard() {
 
               {/* Right Column: Integrated Map, Route, Timeline, Handover & Incident Workspace */}
               {selectedJob && (
-                <div className="space-y-5 lg:col-span-8">
+                <div className="min-w-0 space-y-5 lg:col-span-8">
                   <Card
                     title={`${selectedJob.job_code} • ${selectedJob.leg_type} LEG`}
                     subtitle={`Rental ID: ${selectedJob.rental_code} • Agreed Delivery Fee: ₹${(

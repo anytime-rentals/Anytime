@@ -110,6 +110,16 @@ function MarketplaceShell() {
   const [membershipError, setMembershipError] = useState<string | null>(null);
   const [loadingMemberships, setLoadingMemberships] = useState(false);
 
+  const navigateTab = useCallback((next: WebTab) => {
+    setTab(next);
+    if (typeof window !== "undefined") {
+      const targetUrl = next === "HOME" ? "/" : `/?tab=${next}`;
+      if (window.location.pathname + window.location.search !== targetUrl) {
+        window.history.replaceState(null, "", targetUrl);
+      }
+    }
+  }, []);
+
   // Sync URL query param (?tab=NEGOTIATIONS, etc.)
   useEffect(() => {
     const paramTab = searchParams.get("tab")?.toUpperCase();
@@ -264,7 +274,7 @@ function MarketplaceShell() {
     setDiscoveryQuery(params.q ?? "");
     setDiscoveryCategoryId(params.categoryId ?? "");
     setDiscoverySubcategoryId(params.subcategoryId ?? "");
-    setTab("DISCOVERY");
+    navigateTab("DISCOVERY");
   }
 
   function handleHeaderSearchSubmit(e: FormEvent) {
@@ -280,7 +290,7 @@ function MarketplaceShell() {
     if (user.active_role !== "OWNER" && user.roles.includes("OWNER")) {
       await switchRole("OWNER");
     }
-    setTab("MY_LISTINGS");
+    navigateTab("MY_LISTINGS");
   }
 
   function requireSignedIn(targetTab: WebTab) {
@@ -288,7 +298,7 @@ function MarketplaceShell() {
       setAuthModalOpen(true);
       return;
     }
-    setTab(targetTab);
+    navigateTab(targetTab);
   }
 
   async function handleSaveProfile(e: FormEvent) {
@@ -372,15 +382,15 @@ function MarketplaceShell() {
   ];
 
   return (
-    <div id="top" className="min-h-screen bg-[#FFF9E8] text-[#242424]">
+    <div id="top" className="min-h-screen overflow-x-clip bg-[#FFF9E8] text-[#242424]">
       {/* Compact Sticky Marketplace Header */}
       <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => {
-                setTab("HOME");
+                navigateTab("HOME");
                 setMobileMenuOpen(false);
               }}
               className="shrink-0 text-left focus:outline-none"
@@ -391,7 +401,7 @@ function MarketplaceShell() {
             <button
               type="button"
               onClick={() => setLocationModalOpen(true)}
-              className="inline-flex max-w-[145px] items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#FFF9E8] px-2.5 py-1.5 text-xs font-semibold text-[#242424] transition hover:border-[#D99B00] sm:max-w-[220px] sm:px-3"
+              className="inline-flex max-w-[138px] items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#FFF9E8] px-2.5 py-1.5 text-xs font-semibold text-[#242424] transition hover:border-[#D99B00] sm:max-w-[175px] sm:px-3"
             >
               <MapPinIcon size={13} className="shrink-0 text-[#D99B00]" />
               <span className="truncate">
@@ -405,7 +415,7 @@ function MarketplaceShell() {
           {tab !== "HOME" && (
             <form
               onSubmit={handleHeaderSearchSubmit}
-              className="hidden flex-1 items-center gap-2 md:flex md:max-w-md lg:max-w-lg"
+              className="hidden min-w-0 flex-1 items-center gap-2 lg:flex lg:max-w-lg"
             >
               <div className="relative flex-1">
                 <SearchIcon
@@ -431,7 +441,7 @@ function MarketplaceShell() {
             <Button
               variant={tab === "DISCOVERY" ? "accent" : "ghost"}
               size="sm"
-              onClick={() => setTab("DISCOVERY")}
+              onClick={() => navigateTab("DISCOVERY")}
             >
               Browse Map & Search
             </Button>
@@ -535,15 +545,39 @@ function MarketplaceShell() {
             </form>
             <div className="flex flex-wrap gap-2">
               <Button
-                variant="outline"
+                variant={tab === "HOME" ? "accent" : "outline"}
                 size="sm"
                 onClick={() => {
-                  setTab("DISCOVERY");
+                  navigateTab("HOME");
+                  setMobileMenuOpen(false);
+                }}
+              >
+                Home
+              </Button>
+              <Button
+                variant={tab === "DISCOVERY" ? "accent" : "outline"}
+                size="sm"
+                onClick={() => {
+                  navigateTab("DISCOVERY");
                   setMobileMenuOpen(false);
                 }}
               >
                 Map & Search
               </Button>
+              {user &&
+                privateTabs.map((item) => (
+                  <Button
+                    key={item.key}
+                    variant={tab === item.key ? "accent" : "outline"}
+                    size="sm"
+                    onClick={() => {
+                      requireSignedIn(item.key);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
               <Button
                 variant="primary"
                 size="sm"
@@ -573,11 +607,11 @@ function MarketplaceShell() {
         {/* Workspace Secondary Bar when Signed In */}
         {user && (
           <div className="border-t border-[#EAEAEA] bg-[#FFF9E8]/75">
-            <div className="no-scrollbar mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6 lg:px-8">
+            <div className="no-scrollbar mx-auto flex max-w-[1440px] flex-wrap items-center gap-1 px-4 py-2 sm:px-6 md:flex-nowrap md:gap-1.5 md:overflow-x-auto lg:px-8">
               <button
                 type="button"
-                onClick={() => setTab("HOME")}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                onClick={() => navigateTab("HOME")}
+                className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                   tab === "HOME"
                     ? "bg-[#F5C542] text-[#242424]"
                     : "text-[#737373] hover:text-[#242424]"
@@ -587,8 +621,8 @@ function MarketplaceShell() {
               </button>
               <button
                 type="button"
-                onClick={() => setTab("DISCOVERY")}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                onClick={() => navigateTab("DISCOVERY")}
+                className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                   tab === "DISCOVERY"
                     ? "bg-[#F5C542] text-[#242424]"
                     : "text-[#737373] hover:text-[#242424]"
@@ -601,7 +635,7 @@ function MarketplaceShell() {
                   key={item.key}
                   type="button"
                   onClick={() => requireSignedIn(item.key)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                     tab === item.key
                       ? "bg-[#F5C542] text-[#242424]"
                       : "text-[#737373] hover:text-[#242424]"
@@ -658,7 +692,7 @@ function MarketplaceShell() {
             <NegotiationsPanel
               onRentalConfirmed={(rentalId) => {
                 setFocusedRentalId(rentalId);
-                setTab("RENTALS");
+                navigateTab("RENTALS");
               }}
             />
           ) : (
