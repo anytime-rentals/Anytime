@@ -1,0 +1,204 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-anytime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-anytime_db}
+    ports:
+      - "${PROD_POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - anytime_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anytime} -d ${POSTGRES_DB:-anytime_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_prod_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    ports:
+      - "${PROD_REDIS_PORT:-6381}:6379"
+    volumes:
+      - anytime_prod_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_prod_net
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is required}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is required}
+    ports:
+      - "${PROD_MINIO_PORT:-9100}:9000"
+      - "${PROD_MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - anytime_prod_minio:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_prod_net
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: infrastructure/backend.Dockerfile
+    image: anytime-backend:${IMAGE_TAG:-local}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-anytime}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anytime_db}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-anytime-media}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+      STORAGE_REGION: ${STORAGE_REGION:-ap-south-1}
+      STORAGE_BACKEND_MODE: s3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - anytime_prod_net
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infrastructure/backend.Dockerfile
+    image: anytime-backend:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+      - "${PROD_BACKEND_PORT:-8100}:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_NAME: ${APP_NAME:-ANYTIME}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_V1_PREFIX: ${API_V1_PREFIX:-/api/v1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3100,http://localhost:3101,http://localhost:3102}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-14}
+      EXPOSE_DEV_OTP: ${EXPOSE_DEV_OTP:-false}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-anytime}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anytime_db}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-anytime-media}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+      STORAGE_REGION: ${STORAGE_REGION:-ap-south-1}
+      STORAGE_BACKEND_MODE: s3
+      MAP_TILE_URL: ${MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+      MAP_ATTRIBUTION: ${MAP_ATTRIBUTION:-© OpenStreetMap contributors}
+      GEOCODING_PROVIDER: ${GEOCODING_PROVIDER:-nominatim}
+      NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-AnytimeMarketplace/0.1 (support@anytime-rentals.example)}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4)\""]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    networks:
+      - anytime_prod_net
+
+  web:
+    build:
+      context: ..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: web
+        APP_PORT: 3000
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8100/api/v1}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+    image: anytime-web:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+      - "${PROD_WEB_PORT:-3100}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_prod_net
+
+  delivery:
+    build:
+      context: ..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: delivery
+        APP_PORT: 3001
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8100/api/v1}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+    image: anytime-delivery:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+      - "${PROD_DELIVERY_PORT:-3101}:3001"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_prod_net
+
+  admin:
+    build:
+      context: ..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: admin
+        APP_PORT: 3002
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8100/api/v1}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+    image: anytime-admin:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+      - "${PROD_ADMIN_PORT:-3102}:3002"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_prod_net
+
+volumes:
+  anytime_prod_pgdata:
+  anytime_prod_redis:
+  anytime_prod_minio:
+
+networks:
+  anytime_prod_net:
+    driver: bridge

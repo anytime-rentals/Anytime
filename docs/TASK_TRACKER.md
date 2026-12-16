@@ -1,7 +1,7 @@
 # TASK TRACKER — ANYTIME
 
-Last Updated: 2026-12-15  
-Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Completed)**
+Last Updated: 2026-12-16  
+Current Milestone: **M6 — Containerization & CI/CD (M6-01 & M6-02 Complete; Provisioning Pending Approval)**
 
 ---
 
@@ -37,6 +37,9 @@ Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Co
 | TCS-03 | Delivery Partner In-App Chat (REST + WS + Redis Pub/Sub), quick replies, XSS/code-leak guard & report/block | Shared / All Apps | `DeliveryChatPanel` across `web` & `delivery`, Admin chat moderation |
 | TCS-04 | Unified Notifications, security hardening (lockout, refresh reuse detection, magic bytes, headers) & retention | Full-Stack | `NotificationBellMenu`, `SecurityTelemetryMiddleware`, retention purge |
 | TCS-05 | Bounded DB pool, Redis TTL caching, health readiness, observability metrics, backup/restore drill & load test | Backend / Infra | Verified against live PG16 + Redis + MinIO (500 concurrent WSs, 100+ users, 0% err) |
+| SEC-01 | Final security audit fixes (sync WS loop dispatch, EXIF GPS stripping, profile cache invalidation, IP/reset rate limits, admin scopes) & GitHub push (`5d0cf0e`) | Security / Audit | Pushed cleanly to `https://github.com/anytime-rentals/Anytime.git` (`main`) |
+| M6-01 | M6 Infrastructure & Deployment Planning (`DEPLOYMENT_ARCHITECTURE.md`, `INFRASTRUCTURE_COST_ESTIMATE.md`, `PRODUCTION_READINESS_CHECKLIST.md`, `DEPLOYMENT_RUNBOOK.md`) | M6 / Docs | Audited repo, compared India cloud hosts, estimated 3 cost tiers, documented rollout & DR |
+| M6-02 | Production multi-stage Dockerfiles, Next.js standalone builds, `docker-compose.prod.yml`, GitHub Actions CI/CD (`ci.yml`, `containers.yml`), ownership audit & full Compose E2E | M6 / DevOps | Verified all 4 Docker images (`392MB`/`295MB`/`283MB`/`283MB`), non-root UIDs, live PG16/Redis/MinIO/WS/presign E2E |
 
 ---
 
@@ -44,11 +47,12 @@ Current Milestone: **M5 — Condition Evidence, Reviews & Dispute Management (Co
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M6-01 | Final hardening, release audit, Docker production builds & E2E verification | M6 | Pending |
+| M6-03 | Provision Staging (`BLR1`) under Anytime company account, configure commercial map tiles, external SMS/Email OTP & automated encrypted backups | M6 | Pending Approval / External Provisioning |
+| M6-04 | Staging security verification, Controlled Pilot launch & Production readiness sign-off | M6 | Pending |
 
 ---
 
 ## Blocked / Open Decisions
 
-- None in M5.
-- Production AWS S3 credentials are deferred behind `StorageProviderProtocol`; local development S3-compatible MinIO (`http://localhost:9000`, private bucket `anytime-media`) is verified live.
+- External cloud provisioning (`DigitalOcean BLR1` vs `AWS ap-south-1`), Anytime-owned Docker/registry credentials, domain acquisition, SMS DLT/Email OTP vendor keys, commercial OSM tile plan (`MapTiler`/`Stadia` vs self-hosted PMTiles), and optional third-party KYC vendor integration must be created strictly under Anytime's official company account/email upon founder sign-off.
+- No paid cloud infrastructure, external accounts, or image pushes have been performed during M6-01/M6-02.

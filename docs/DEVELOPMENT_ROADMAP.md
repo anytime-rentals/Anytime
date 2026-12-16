@@ -43,6 +43,13 @@ Each milestone builds vertically on the previous one without duplicating existin
 - Implemented Email/Phone OTP contact verification and private MinIO KYC document verification (`20261216_0010`) with granular Admin permission scopes (`TRUST_MODERATOR`, `SECURITY_AUDITOR`, `OPERATIONS`, `SUPER_ADMIN`).
 - Extended reviews with `DELIVERY_PARTNER` ratings (`timeliness`, `professionalism`, `item_handling`), added delivery-job-scoped WebSocket + REST chat backed by Redis Pub/Sub, unified notification feeds/bells across all apps, brute-force lockout, refresh reuse detection, bounded pooling, observability metrics, backup/restore verification scripts (`scripts/backup_db_minio.sh`, `scripts/restore_verify.sh`), and multi-worker concurrency load testing (`scripts/load_test.py`).
 
-## M6: Internal Admin Dashboard, Hardening & Release Readiness
-- Build `apps/admin` screens: membership plan manager, delivery partner approvals, dispute adjudication, rental pass & audit log viewer.
-- Add end-to-end integration tests, security review, Docker production build checks, and deployment readiness verification.
+## M6: Infrastructure, Hardening & Production Release Readiness (In Progress — M6-01 & M6-02 Complete)
+- Built `apps/admin` moderation, partner approval, pricing, dispute, verification, security, and observability consoles alongside multi-worker backend load verification (`5372a5d`, `5d0cf0e`).
+- **Completed M6-01 Planning Deliverables:**
+  - `docs/DEPLOYMENT_ARCHITECTURE.md`, `docs/INFRASTRUCTURE_COST_ESTIMATE.md`, `docs/PRODUCTION_READINESS_CHECKLIST.md`, `docs/DEPLOYMENT_RUNBOOK.md`.
+- **Completed M6-02 Containerization & CI/CD Deliverables:**
+  - Enabled Next.js `standalone` output + `outputFileTracingRoot` across `apps/web`, `apps/delivery`, and `apps/admin`.
+  - Built multi-stage non-root Dockerfiles (`infrastructure/backend.Dockerfile`, `infrastructure/frontend.Dockerfile`, `.dockerignore`) with built-in health checks and zero embedded secrets.
+  - Added production-like 7-service `infrastructure/docker-compose.prod.yml` + `infrastructure/.env.prod.example` (preserving `infrastructure/docker-compose.yml` independently), GitHub Actions CI & Gitleaks secret scan (`.github/workflows/ci.yml`), and org-scoped `ghcr.io/anytime-rentals/*` release workflow (`.github/workflows/containers.yml`, publishing disabled pending Anytime org credentials), documented in `docs/CONTAINERIZATION_AND_CICD.md`.
+- **Pending M6-03 Execution (Requires Approval / External Provisioning):**
+  - Provision DigitalOcean `BLR1` staging/pilot infrastructure under Anytime's official company account, configure production secrets/KMS, external Auth OTP SMS/email adapter, commercial OSM map tile provider, and automated encrypted off-site backups.
