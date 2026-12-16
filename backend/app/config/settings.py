@@ -29,6 +29,9 @@ class Settings(BaseSettings):
         "http://localhost:3002",
         "http://localhost:3003",
     ]
+    cors_web_host: str | None = None
+    cors_delivery_host: str | None = None
+    cors_admin_host: str | None = None
 
     database_url: str = (
         "postgresql+psycopg://anytime:anytime_dev_password@localhost:5432/anytime_db"
@@ -100,6 +103,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
+        for host_val in (self.cors_web_host, self.cors_delivery_host, self.cors_admin_host):
+            if host_val and host_val.strip():
+                origin = (
+                    host_val.strip()
+                    if host_val.strip().startswith(("http://", "https://"))
+                    else f"https://{host_val.strip()}"
+                )
+                if origin not in self.cors_origins:
+                    self.cors_origins.append(origin)
         env = self.app_env.lower().strip()
         if env in ("production", "staging"):
             if "replace-with" in self.jwt_secret_key or len(self.jwt_secret_key) < 32:

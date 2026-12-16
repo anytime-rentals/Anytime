@@ -16,6 +16,7 @@ from fastapi import WebSocket
 from app.config import Settings, get_settings
 from app.services.observability import observability
 from app.services.redis_service import (
+    get_async_pubsub_redis,
     get_async_redis,
     publish_pubsub_async,
     publish_pubsub_sync,
@@ -112,20 +113,22 @@ class RedisRealtimeBroker:
         self._user_counts.clear()
 
     async def _pubsub_loop(self, settings: Settings) -> None:
-        redis_client = get_async_redis(settings)
+        redis_client = get_async_pubsub_redis(settings)
         if redis_client is None:
             return
+        backoff_seconds = 1.0
         while self._stop_event and not self._stop_event.is_set():
             pubsub = redis_client.pubsub()
             try:
                 await pubsub.psubscribe(f"{_CHANNEL_PREFIX}*")
+                backoff_seconds = 1.0
                 while self._stop_event and not self._stop_event.is_set():
                     msg = await pubsub.get_message(
                         ignore_subscribe_messages=True,
-                        timeout=1.0,
+                        timeout=5.0,
                     )
                     if not msg:
-                        await asyncio.sleep(0.01)
+                        await asyncio.sleep(0.05)
                         continue
                     data_raw = msg.get("data")
                     if not isinstance(data_raw, str):
@@ -154,7 +157,8 @@ class RedisRealtimeBroker:
                 break
             except Exception as exc:
                 logger.debug("Redis Pub/Sub listener reconnecting (%s)", type(exc).__name__)
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(backoff_seconds)
+                backoff_seconds = min(backoff_seconds * 2, 30.0)
             finally:
                 try:
                     await pubsub.aclose()

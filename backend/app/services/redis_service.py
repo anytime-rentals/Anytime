@@ -18,6 +18,7 @@ logger = logging.getLogger("anytime.redis")
 
 _sync_client: redis.Redis | None = None
 _async_clients: dict[int, aioredis.Redis] = {}
+_async_pubsub_clients: dict[int, aioredis.Redis] = {}
 _client_lock = threading.Lock()
 
 # Thread-safe in-memory fallback strictly for unit/offline environments where Redis is unreachable.
@@ -58,11 +59,36 @@ def get_async_redis(settings: Settings | None = None) -> aioredis.Redis | None:
         client = aioredis.Redis.from_url(
             resolved.redis_url,
             decode_responses=True,
-            socket_connect_timeout=1.5,
-            socket_timeout=1.5,
+            socket_connect_timeout=3.0,
+            socket_timeout=3.0,
+            socket_keepalive=True,
             max_connections=50,
         )
         _async_clients[loop_id] = client
+    return client
+
+
+def get_async_pubsub_redis(settings: Settings | None = None) -> aioredis.Redis | None:
+    """Return persistent async Redis client for long-lived Pub/Sub subscriptions."""
+    resolved = settings or get_settings()
+    if not resolved.redis_url:
+        return None
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        loop_id = 0
+    client = _async_pubsub_clients.get(loop_id)
+    if client is None:
+        client = aioredis.Redis.from_url(
+            resolved.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=5.0,
+            socket_timeout=None,
+            socket_keepalive=True,
+            health_check_interval=30,
+            max_connections=10,
+        )
+        _async_pubsub_clients[loop_id] = client
     return client
 
 
@@ -77,6 +103,7 @@ def reset_redis_clients() -> None:
                 pass
             _sync_client = None
         _async_clients.clear()
+        _async_pubsub_clients.clear()
 
 
 def check_redis_health(settings: Settings | None = None) -> dict[str, object]:

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { resolveServerApiBaseUrl } from "@anytime/api-client";
 import { AuthProvider } from "@anytime/design-system";
 import "./globals.css";
+
+export const dynamic = "force-dynamic";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -15,14 +18,12 @@ export const metadata: Metadata = {
     "Internal administration for membership plans, disputes, partner approvals, and audit.",
 };
 
-const apiBaseUrl =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
-
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const apiBaseUrl = resolveServerApiBaseUrl();
   return (
     <html lang="en" className={inter.variable}>
       <body className="font-sans antialiased">

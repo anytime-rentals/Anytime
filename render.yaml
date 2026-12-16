@@ -1,0 +1,160 @@
+# Render Free Blueprint — ANYTIME (₹0 / No Credit Card Architecture)
+# Connect repository anytime-rentals/Anytime under Anytime's Render workspace (anytimeedo@gmail.com).
+# Backing services supplied via secret env vars:
+#   - Neon Free PostgreSQL 16 (DATABASE_URL)
+#   - Upstash Free Redis TCP rediss:// (REDIS_URL)
+#   - Private S3-compatible bucket: Backblaze B2 Free (card-free) or Cloudflare R2 (if billing approved)
+
+services:
+  - type: web
+    name: anytime-api
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: main
+    autoDeploy: false
+    dockerfilePath: ./infrastructure/backend.Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*'"
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: ANYTIME
+      - key: LOG_LEVEL
+        value: INFO
+      - key: EXPOSE_DEV_OTP
+        value: "false"
+      - key: UVICORN_WORKERS
+        value: "1"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: STORAGE_BACKEND_MODE
+        value: s3
+      - key: STORAGE_BUCKET
+        value: anytime-media
+      - key: MAP_TILE_URL
+        value: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+      - key: MAP_ATTRIBUTION
+        value: "© OpenStreetMap contributors"
+      - key: GEOCODING_PROVIDER
+        value: nominatim
+      - key: NOMINATIM_BASE_URL
+        value: https://nominatim.openstreetmap.org
+      - key: NOMINATIM_USER_AGENT
+        value: AnytimeMarketplace/1.0 (anytimeedo@gmail.com)
+      - key: CORS_WEB_HOST
+        fromService:
+          type: web
+          name: anytime-web
+          property: host
+      - key: CORS_DELIVERY_HOST
+        fromService:
+          type: web
+          name: anytime-delivery
+          property: host
+      - key: CORS_ADMIN_HOST
+        fromService:
+          type: web
+          name: anytime-admin
+          property: host
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_PUBLIC_ENDPOINT
+        sync: false
+      - key: STORAGE_REGION
+        sync: false
+      - key: STORAGE_ACCESS_KEY
+        sync: false
+      - key: STORAGE_SECRET_KEY
+        sync: false
+
+  - type: web
+    name: anytime-web
+    runtime: node
+    region: singapore
+    plan: free
+    branch: main
+    autoDeploy: false
+    buildCommand: npm ci && npm run build --workspace=@anytime/web
+    startCommand: npx --workspace=@anytime/web next start -H 0.0.0.0 -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_APP_ENV
+        value: production
+      - key: NEXT_PUBLIC_MAP_TILE_URL
+        value: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+      - key: ANYTIME_API_HOST
+        fromService:
+          type: web
+          name: anytime-api
+          property: host
+
+  - type: web
+    name: anytime-delivery
+    runtime: node
+    region: singapore
+    plan: free
+    branch: main
+    autoDeploy: false
+    buildCommand: npm ci && npm run build --workspace=@anytime/delivery
+    startCommand: npx --workspace=@anytime/delivery next start -H 0.0.0.0 -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_APP_ENV
+        value: production
+      - key: NEXT_PUBLIC_MAP_TILE_URL
+        value: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+      - key: ANYTIME_API_HOST
+        fromService:
+          type: web
+          name: anytime-api
+          property: host
+
+  - type: web
+    name: anytime-admin
+    runtime: node
+    region: singapore
+    plan: free
+    branch: main
+    autoDeploy: false
+    buildCommand: npm ci && npm run build --workspace=@anytime/admin
+    startCommand: npx --workspace=@anytime/admin next start -H 0.0.0.0 -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_APP_ENV
+        value: production
+      - key: NEXT_PUBLIC_MAP_TILE_URL
+        value: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+      - key: ANYTIME_API_HOST
+        fromService:
+          type: web
+          name: anytime-api
+          property: host

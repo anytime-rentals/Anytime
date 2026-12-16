@@ -1763,3 +1763,23 @@ export class AnytimeApiClient {
 export function createApiClient(config: ApiClientConfig): AnytimeApiClient {
   return new AnytimeApiClient(config);
 }
+
+/**
+ * Resolve API base URL cleanly on Next.js server renders and local/Docker builds.
+ * Supports dynamic `API_BASE_URL`, Render `ANYTIME_API_HOST` (`fromService`), and `NEXT_PUBLIC_API_BASE_URL`.
+ */
+export function resolveServerApiBaseUrl(): string {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  const env = proc?.env ?? {};
+  if (env.API_BASE_URL?.trim()) {
+    return env.API_BASE_URL.trim().replace(/\/+$/, "");
+  }
+  if (env.ANYTIME_API_HOST?.trim()) {
+    const rawHost = env.ANYTIME_API_HOST.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    return `https://${rawHost}/api/v1`;
+  }
+  if (env.NEXT_PUBLIC_API_BASE_URL?.trim()) {
+    return env.NEXT_PUBLIC_API_BASE_URL.trim().replace(/\/+$/, "");
+  }
+  return "http://localhost:8000/api/v1";
+}
