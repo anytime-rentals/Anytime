@@ -40,6 +40,7 @@ Current Milestone: **M6 — Containerization & CI/CD (M6-01 & M6-02 Complete; Pr
 | SEC-01 | Final security audit fixes (sync WS loop dispatch, EXIF GPS stripping, profile cache invalidation, IP/reset rate limits, admin scopes) & GitHub push (`5d0cf0e`) | Security / Audit | Pushed cleanly to `https://github.com/anytime-rentals/Anytime.git` (`main`) |
 | M6-01 | M6 Infrastructure & Deployment Planning (`DEPLOYMENT_ARCHITECTURE.md`, `INFRASTRUCTURE_COST_ESTIMATE.md`, `PRODUCTION_READINESS_CHECKLIST.md`, `DEPLOYMENT_RUNBOOK.md`) | M6 / Docs | Audited repo, compared India cloud hosts, estimated 3 cost tiers, documented rollout & DR |
 | M6-02 | Production multi-stage Dockerfiles, Next.js standalone builds, `docker-compose.prod.yml`, GitHub Actions CI/CD (`ci.yml`, `containers.yml`), ownership audit & full Compose E2E | M6 / DevOps | Verified all 4 Docker images (`392MB`/`295MB`/`283MB`/`283MB`), non-root UIDs, live PG16/Redis/MinIO/WS/presign E2E |
+| M6-03A | M6-03 Domain-independent staging preparation (`infrastructure/staging/*`, `Caddyfile`, `validate_staging_env.py`, `M6_03_ACCOUNT_SETUP_CHECKLIST.md`, `M6_03_STAGING_PREPARATION.md`) | M6 / Ops | Verified Caddy config, both Compose profiles, env validator, and paid-service dependency matrix under `anytimeedo@gmail.com` |
 
 ---
 
@@ -47,12 +48,12 @@ Current Milestone: **M6 — Containerization & CI/CD (M6-01 & M6-02 Complete; Pr
 
 | ID | Task | Milestone | Status |
 | --- | --- | --- | --- |
-| M6-03 | Provision Staging (`BLR1`) under Anytime company account, configure commercial map tiles, external SMS/Email OTP & automated encrypted backups | M6 | Pending Approval / External Provisioning |
+| M6-03B | Approve budget, add DigitalOcean billing (`anytimeedo@gmail.com`), provision `BLR1` staging, acquire final domain + Cloudflare DNS, enable GHCR & backups | M6 | Blocked (Awaiting Budget & Domain Approval) |
 | M6-04 | Staging security verification, Controlled Pilot launch & Production readiness sign-off | M6 | Pending |
 
 ---
 
 ## Blocked / Open Decisions
 
-- External cloud provisioning (`DigitalOcean BLR1` vs `AWS ap-south-1`), Anytime-owned Docker/registry credentials, domain acquisition, SMS DLT/Email OTP vendor keys, commercial OSM tile plan (`MapTiler`/`Stadia` vs self-hosted PMTiles), and optional third-party KYC vendor integration must be created strictly under Anytime's official company account/email upon founder sign-off.
+- External cloud provisioning (`DigitalOcean BLR1` vs `AWS ap-south-1`), Anytime-owned Docker/registry credentials, domain acquisition, SMS DLT/Email OTP vendor keys, commercial OSM tile plan (`MapTiler`/`Stadia` vs self-hosted PMTiles), and optional third-party KYC vendor integration must be created strictly under Anytime's designated account email (`anytimeedo@gmail.com`) per `docs/M6_03_ACCOUNT_SETUP_CHECKLIST.md` upon founder sign-off.
 - No paid cloud infrastructure, external accounts, or image pushes have been performed during M6-01/M6-02.

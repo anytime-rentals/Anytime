@@ -1,0 +1,56 @@
+{
+	email {$ACME_EMAIL:anytimeedo@gmail.com}
+}
+
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+# Owner/Renter Web Application
+{$WEB_HOST:localhost} {
+	import security_headers
+	reverse_proxy web:3000
+}
+
+# Delivery Partner Application
+{$DELIVERY_HOST:delivery.localhost} {
+	import security_headers
+	reverse_proxy delivery:3001
+}
+
+# Internal Admin Dashboard
+{$ADMIN_HOST:admin.localhost} {
+	import security_headers
+	reverse_proxy admin:3002
+}
+
+# FastAPI API + Authenticated WebSockets (/api/v1/chat/ws/*, /api/v1/location/ws/*)
+{$API_HOST:api.localhost} {
+	import security_headers
+	request_body {
+		max_size 26MB
+	}
+	reverse_proxy backend:8000 {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			read_timeout 120s
+			write_timeout 120s
+		}
+	}
+}
+
+# Optional Private Object Storage HTTPS Proxy (used only with --profile local-infra)
+# Leave MEDIA_HOST unset / media.localhost when using DigitalOcean BLR1 Spaces directly.
+{$MEDIA_HOST:media.localhost} {
+	import security_headers
+	request_body {
+		max_size 26MB
+	}
+	reverse_proxy minio:9000
+}

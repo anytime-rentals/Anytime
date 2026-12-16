@@ -1,0 +1,243 @@
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-anytimeedo@gmail.com}
+      WEB_HOST: ${WEB_HOST:?WEB_HOST is required}
+      DELIVERY_HOST: ${DELIVERY_HOST:?DELIVERY_HOST is required}
+      ADMIN_HOST: ${ADMIN_HOST:?ADMIN_HOST is required}
+      API_HOST: ${API_HOST:?API_HOST is required}
+      MEDIA_HOST: ${MEDIA_HOST:-media.localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - anytime_staging_caddy_data:/data
+      - anytime_staging_caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+      delivery:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - anytime_staging_net
+
+  # Optional internal stateful services when running lean on a single Staging Droplet
+  # (--profile local-infra). Omit profile when using Managed PostgreSQL / Valkey / BLR1 Spaces.
+  postgres:
+    profiles: ["local-infra"]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-anytime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required for local-infra}
+      POSTGRES_DB: ${POSTGRES_DB:-anytime_staging}
+    volumes:
+      - anytime_staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anytime} -d ${POSTGRES_DB:-anytime_staging}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_staging_net
+
+  redis:
+    profiles: ["local-infra"]
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required for local-infra}
+    volumes:
+      - anytime_staging_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_staging_net
+
+  minio:
+    profiles: ["local-infra"]
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is required}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is required}
+    ports:
+      - "${STAGING_MINIO_BIND:-127.0.0.1:9100}:9000"
+    volumes:
+      - anytime_staging_minio:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anytime_staging_net
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: infrastructure/backend.Dockerfile
+    image: ${BACKEND_IMAGE:-anytime-backend:staging}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: ${APP_ENV:-staging}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:?STORAGE_ENDPOINT is required}
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:?STORAGE_PUBLIC_ENDPOINT is required}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-anytime-staging-media}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is required}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is required}
+      STORAGE_REGION: ${STORAGE_REGION:-blr1}
+      STORAGE_BACKEND_MODE: s3
+    networks:
+      - anytime_staging_net
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: infrastructure/backend.Dockerfile
+    image: ${BACKEND_IMAGE:-anytime-backend:staging}
+    restart: unless-stopped
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --workers
+      - "${UVICORN_WORKERS:-2}"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "172.16.0.0/12,10.0.0.0/8,127.0.0.1"
+    environment:
+      APP_ENV: ${APP_ENV:-staging}
+      APP_NAME: ${APP_NAME:-ANYTIME}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_V1_PREFIX: /api/v1
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-14}
+      EXPOSE_DEV_OTP: ${EXPOSE_DEV_OTP:-false}
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-26214400}
+      DATABASE_URL: ${DATABASE_URL}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+      DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-15}
+      DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-1800}
+      REDIS_URL: ${REDIS_URL}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT}
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-anytime-staging-media}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+      STORAGE_REGION: ${STORAGE_REGION:-blr1}
+      STORAGE_BACKEND_MODE: s3
+      MAP_TILE_URL: ${MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+      MAP_ATTRIBUTION: ${MAP_ATTRIBUTION:-© OpenStreetMap contributors}
+      GEOCODING_PROVIDER: ${GEOCODING_PROVIDER:-nominatim}
+      NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-AnytimeMarketplace/1.0 (anytimeedo@gmail.com)}
+      CHAT_RETENTION_DAYS: ${CHAT_RETENTION_DAYS:-30}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
+      KYC_RETENTION_DAYS: ${KYC_RETENTION_DAYS:-90}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4)\""]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    networks:
+      - anytime_staging_net
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: web
+        APP_PORT: 3000
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL is required}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: staging
+    image: ${WEB_IMAGE:-anytime-web:staging}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_staging_net
+
+  delivery:
+    build:
+      context: ../..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: delivery
+        APP_PORT: 3001
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: staging
+    image: ${DELIVERY_IMAGE:-anytime-delivery:staging}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_staging_net
+
+  admin:
+    build:
+      context: ../..
+      dockerfile: infrastructure/frontend.Dockerfile
+      args:
+        APP_NAME: admin
+        APP_PORT: 3002
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        NEXT_PUBLIC_APP_ENV: staging
+    image: ${ADMIN_IMAGE:-anytime-admin:staging}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anytime_staging_net
+
+volumes:
+  anytime_staging_caddy_data:
+  anytime_staging_caddy_config:
+  anytime_staging_pgdata:
+  anytime_staging_redis:
+  anytime_staging_minio:
+
+networks:
+  anytime_staging_net:
+    driver: bridge

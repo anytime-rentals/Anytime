@@ -7,16 +7,16 @@
 
 ## 1. Account & Infrastructure Ownership Audit
 
-All Anytime infrastructure, domains, container registries, CI/CD secrets, and third-party API accounts must belong strictly to the **Anytime organization** (`anytime-rentals`) and use Anytime's official company email address.
+All Anytime infrastructure, domains, container registries, CI/CD secrets, and third-party API accounts must belong strictly to the **Anytime organization** (`anytime-rentals`) and use Anytime's designated company email (`anytimeedo@gmail.com`). Never use personal email/accounts, and never commit passwords or recovery codes to Git.
 
 | Item Inspected | Current State | Ownership Status & Action |
 | --- | --- | --- |
 | **Primary Git Remote (`origin`)** | `https://github.com/anytime-rentals/Anytime.git` | **Anytime Organization Owned** (Compliant) |
 | **Secondary Git Remote (`intellecta`)** | `https://github.com/Intellecta2/Anytime.git` | **Legacy Pre-Org Remote** — kept locally as `intellecta` for reference only; recommend removing once org transition sign-off is complete (`git remote remove intellecta`). |
 | **Container Registry (`containers.yml`)** | `ghcr.io/anytime-rentals/anytime-*` using org `GITHUB_TOKEN` | **Anytime Organization Owned**; workflow explicitly aborts if `github.repository_owner != "anytime-rentals"`, and publishing requires both manual dispatch (`publish_to_ghcr=true`) and org variable `ANYTIME_GHCR_PUBLISH_ENABLED=true`. |
-| **Nominatim User-Agent Default** | `AnytimeMarketplace/0.1 (rental-platform@anytime.local)` in `settings.py` / `.env.example` | **Placeholder `.local` Address** — override `NOMINATIM_USER_AGENT` in staging/production with Anytime's official domain contact email (never personal Gmail). |
-| **Local Git Author Identity** | Existing commits authored via developer workstation config (`milanjyotiray@gmail.com`) | Historical commit metadata only (zero secrets committed); all CI/CD runs, org packages, and cloud accounts must use Anytime org credentials rather than Milan's personal accounts. |
-| **Cloud / DNS / Email / SMS / Map Tiles** | Not yet provisioned | Provision exclusively under Anytime's official company email & corporate billing entity upon founder approval. |
+| **Nominatim User-Agent Default** | `AnytimeMarketplace/0.1 (rental-platform@anytime.local)` in `settings.py` / `.env.example` | **Placeholder `.local` Address** — override `NOMINATIM_USER_AGENT` in staging/production with `anytimeedo@gmail.com` or Anytime's domain support email (never personal Gmail). |
+| **Local Git Author Identity** | Existing commits authored via developer workstation config | Historical commit metadata only (zero secrets committed); all CI/CD runs, org packages, and cloud accounts must use `anytimeedo@gmail.com` and Anytime org credentials. |
+| **Cloud / DNS / Email / SMS / Map Tiles** | Not yet provisioned | Provision exclusively under `anytimeedo@gmail.com` & Anytime corporate billing per `docs/M6_03_ACCOUNT_SETUP_CHECKLIST.md` upon founder approval. |
 
 ---
 
