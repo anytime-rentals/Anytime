@@ -15,11 +15,12 @@ services:
     autoDeploy: false
     dockerfilePath: ./infrastructure/backend.Dockerfile
     dockerContext: .
-    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*'"
     healthCheckPath: /api/v1/health/live
     envVars:
       - key: APP_ENV
         value: production
+      - key: RUN_MIGRATIONS
+        value: "true"
       - key: APP_NAME
         value: ANYTIME
       - key: LOG_LEVEL
@@ -35,7 +36,7 @@ services:
       - key: STORAGE_BACKEND_MODE
         value: s3
       - key: STORAGE_BUCKET
-        value: anytime-media
+        value: anytime-rentals-media-prod
       - key: MAP_TILE_URL
         value: https://tile.openstreetmap.org/{z}/{x}/{y}.png
       - key: MAP_ATTRIBUTION
